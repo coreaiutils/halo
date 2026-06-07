@@ -1,6 +1,6 @@
 # CLI Commands
 
-`halo` — invisible per-repo AI context for Claude Code. Every command operates on
+`halo` — invisible AI context for Claude Code. Every command operates on
 the repo containing your current working directory (resolved to the git
 top-level, or the working directory if it is not a git repo).
 

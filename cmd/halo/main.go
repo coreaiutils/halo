@@ -24,7 +24,7 @@ func main() {
 	cli := &CLI{}
 	ctx := kong.Parse(cli,
 		kong.Name("halo"),
-		kong.Description("invisible per-repo AI context for Claude Code"),
+		kong.Description("invisible AI context for Claude Code"),
 		kong.UsageOnError(),
 	)
 	ctx.FatalIfErrorf(ctx.Run())

@@ -1,5 +1,5 @@
 [book]
-title = "halo: invisible per-repo AI context"
+title = "halo: invisible AI context"
 authors = ["Alex Rios"]
 description = "Documentation for halo: keep CLAUDE.md and .claude/ out of your repository while Claude Code still sees them, via an in-process FUSE union mount."
 language = "en"
