@@ -1,0 +1,21 @@
+package main
+
+import (
+	"cmp"
+	"os"
+	"os/exec"
+)
+
+// EditCmd opens the store (CLAUDE.md/.claude) in $EDITOR.
+type EditCmd struct{}
+
+func (EditCmd) Run() error {
+	ctx, err := load()
+	if err != nil {
+		return err
+	}
+	editor := cmp.Or(os.Getenv("EDITOR"), "vi")
+	cmd := exec.Command(editor, ctx.entry.Store)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}

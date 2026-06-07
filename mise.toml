@@ -1,0 +1,38 @@
+[tools]
+go = "1.26.4"
+
+[env]
+# Build output for `mise run install`.
+BIN = "{{env.HOME}}/.local/bin/halo"
+
+[tasks.build]
+description = "Build the halo binary into ./bin"
+run = "go build -o bin/halo ./cmd/halo"
+
+[tasks.install]
+description = "Build and install halo to ~/.local/bin"
+run = "go build -o $BIN ./cmd/halo"
+
+[tasks.run]
+description = "Run halo (pass args after --)"
+run = "go run ./cmd/halo"
+
+[tasks.test]
+description = "Run the test suite"
+run = "go test ./..."
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.fmt]
+description = "Format all Go sources"
+run = "go fmt ./..."
+
+[tasks.tidy]
+description = "Tidy go.mod / go.sum"
+run = "go mod tidy"
+
+[tasks.check]
+description = "Format, vet, and test"
+depends = ["fmt", "vet", "test"]

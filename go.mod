@@ -1,0 +1,10 @@
+module github.com/alexrios/halo
+
+go 1.26.4
+
+require (
+	github.com/alecthomas/kong v1.15.0
+	github.com/hanwen/go-fuse/v2 v2.10.1
+)
+
+require golang.org/x/sys v0.28.0 // indirect

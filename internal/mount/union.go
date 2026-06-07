@@ -1,0 +1,287 @@
+// Package mount provides the union FUSE filesystem that presents a repository
+// merged with its AI-context store, plus the mount/umount lifecycle.
+//
+// The union has two backing branches:
+//
+//	repo  — the real repository (read/write passthrough)
+//	store — the AI-context store holding CLAUDE.md and .claude/
+//
+// Resolution of an EXISTING path prefers the store, so the AI files (which live
+// only in the store) win. Creation of a NEW entry is path-preserving: it lands
+// in whichever branch already owns the parent directory, preferring the repo at
+// shared directories (e.g. the root). The net effect, with no copy-back daemon:
+//
+//	edit src/main.go            -> repo   (parent src/ exists only in repo)
+//	edit CLAUDE.md              -> store  (lives only in store)
+//	new  .claude/commands/x.md  -> store  (parent .claude/ exists only in store)
+//	new  top-level file         -> repo   (root resolves repo-first)
+package mount
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+// uroot holds the two backing branch roots shared by every node in the mount.
+type uroot struct {
+	repo  string
+	store string
+}
+
+// resolve returns the backing absolute path for an existing rel path, store
+// first so AI files win, then repo.
+func (r *uroot) resolve(rel string) (abs string, ok bool) {
+	s := filepath.Join(r.store, rel)
+	if _, err := os.Lstat(s); err == nil {
+		return s, true
+	}
+	p := filepath.Join(r.repo, rel)
+	if _, err := os.Lstat(p); err == nil {
+		return p, true
+	}
+	return "", false
+}
+
+// createBranch picks the branch for a NEW entry whose parent directory is
+// parentRel: the repo if it owns the parent (covers the shared root), else the
+// store. This is the path-preserving routing rule.
+func (r *uroot) createBranch(parentRel string) string {
+	p := filepath.Join(r.repo, parentRel)
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		return r.repo
+	}
+	return r.store
+}
+
+// node is one inode in the union, identified by its path relative to the mount
+// root ("" is the root).
+type node struct {
+	fs.Inode
+	root *uroot
+	rel  string
+}
+
+// NewRoot builds the union root node for the given repo and store directories.
+func NewRoot(repo, store string) fs.InodeEmbedder {
+	return &node{root: &uroot{repo: repo, store: store}}
+}
+
+func (n *node) child(name string) string { return filepath.Join(n.rel, name) }
+
+// Compile-time assertions for the operations we implement.
+var (
+	_ = (fs.NodeLookuper)((*node)(nil))
+	_ = (fs.NodeReaddirer)((*node)(nil))
+	_ = (fs.NodeGetattrer)((*node)(nil))
+	_ = (fs.NodeSetattrer)((*node)(nil))
+	_ = (fs.NodeOpener)((*node)(nil))
+	_ = (fs.NodeCreater)((*node)(nil))
+	_ = (fs.NodeMkdirer)((*node)(nil))
+	_ = (fs.NodeUnlinker)((*node)(nil))
+	_ = (fs.NodeRmdirer)((*node)(nil))
+	_ = (fs.NodeRenamer)((*node)(nil))
+	_ = (fs.NodeReadlinker)((*node)(nil))
+	_ = (fs.NodeSymlinker)((*node)(nil))
+)
+
+func typeBits(mode uint32) uint32 { return mode & syscall.S_IFMT }
+
+func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	rel := n.child(name)
+	abs, ok := n.root.resolve(rel)
+	if !ok {
+		return nil, syscall.ENOENT
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(abs, &st); err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	out.Attr.FromStat(&st)
+	child := &node{root: n.root, rel: rel}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+}
+
+func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	seen := map[string]bool{}
+	var entries []fuse.DirEntry
+	// Store first so its entries win on name collisions, matching resolve().
+	for _, base := range []string{n.root.store, n.root.repo} {
+		des, err := os.ReadDir(filepath.Join(base, n.rel))
+		if err != nil {
+			continue // branch may not have this directory
+		}
+		for _, de := range des {
+			if seen[de.Name()] {
+				continue
+			}
+			seen[de.Name()] = true
+			entries = append(entries, fuse.DirEntry{Name: de.Name(), Mode: direntType(de)})
+		}
+	}
+	return fs.NewListDirStream(entries), 0
+}
+
+func direntType(de os.DirEntry) uint32 {
+	switch t := de.Type(); {
+	case t.IsDir():
+		return syscall.S_IFDIR
+	case t&os.ModeSymlink != 0:
+		return syscall.S_IFLNK
+	default:
+		return syscall.S_IFREG
+	}
+}
+
+func (n *node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	abs, ok := n.root.resolve(n.rel)
+	if !ok {
+		return syscall.ENOENT
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(abs, &st); err != nil {
+		return fs.ToErrno(err)
+	}
+	out.FromStat(&st)
+	return 0
+}
+
+func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	abs, ok := n.root.resolve(n.rel)
+	if !ok {
+		return syscall.ENOENT
+	}
+	if sz, set := in.GetSize(); set {
+		if err := syscall.Truncate(abs, int64(sz)); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	if m, set := in.GetMode(); set {
+		if err := syscall.Chmod(abs, m); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(abs, &st); err != nil {
+		return fs.ToErrno(err)
+	}
+	out.FromStat(&st)
+	return 0
+}
+
+func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	abs, ok := n.root.resolve(n.rel)
+	if !ok {
+		return nil, 0, syscall.ENOENT
+	}
+	fd, err := syscall.Open(abs, int(flags), 0)
+	if err != nil {
+		return nil, 0, fs.ToErrno(err)
+	}
+	return fs.NewLoopbackFile(fd), 0, 0
+}
+
+func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	rel := n.child(name)
+	branch := n.root.createBranch(n.rel)
+	abs := filepath.Join(branch, rel)
+	fd, err := syscall.Open(abs, int(flags)|os.O_CREATE, mode)
+	if err != nil {
+		return nil, nil, 0, fs.ToErrno(err)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		syscall.Close(fd)
+		return nil, nil, 0, fs.ToErrno(err)
+	}
+	out.Attr.FromStat(&st)
+	child := &node{root: n.root, rel: rel}
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)})
+	return inode, fs.NewLoopbackFile(fd), 0, 0
+}
+
+func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	rel := n.child(name)
+	abs := filepath.Join(n.root.createBranch(n.rel), rel)
+	if err := os.Mkdir(abs, os.FileMode(mode)); err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(abs, &st); err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	out.Attr.FromStat(&st)
+	child := &node{root: n.root, rel: rel}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+}
+
+func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
+	abs, ok := n.root.resolve(n.child(name))
+	if !ok {
+		return syscall.ENOENT
+	}
+	return fs.ToErrno(syscall.Unlink(abs))
+}
+
+func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
+	abs, ok := n.root.resolve(n.child(name))
+	if !ok {
+		return syscall.ENOENT
+	}
+	return fs.ToErrno(syscall.Rmdir(abs))
+}
+
+func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	src, ok := n.root.resolve(n.child(name))
+	if !ok {
+		return syscall.ENOENT
+	}
+	np, ok := newParent.(*node)
+	if !ok {
+		return syscall.EXDEV
+	}
+	dstBranch := n.root.createBranch(np.rel)
+	// Cross-branch renames would silently relocate content between the repo and
+	// the store; refuse them rather than corrupt the separation.
+	if !withinBranch(src, dstBranch) {
+		return syscall.EXDEV
+	}
+	dst := filepath.Join(dstBranch, np.child(newName))
+	return fs.ToErrno(syscall.Rename(src, dst))
+}
+
+func withinBranch(abs, branch string) bool {
+	rel, err := filepath.Rel(branch, abs)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
+	abs, ok := n.root.resolve(n.rel)
+	if !ok {
+		return nil, syscall.ENOENT
+	}
+	target, err := os.Readlink(abs)
+	if err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	return []byte(target), 0
+}
+
+func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	rel := n.child(name)
+	abs := filepath.Join(n.root.createBranch(n.rel), rel)
+	if err := os.Symlink(target, abs); err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(abs, &st); err != nil {
+		return nil, fs.ToErrno(err)
+	}
+	out.Attr.FromStat(&st)
+	child := &node{root: n.root, rel: rel}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+}
