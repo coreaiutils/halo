@@ -5,6 +5,7 @@
 package fallback
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,18 +18,31 @@ import (
 // into repoDir, runs `claude` there, then removes the links. Leftovers from a
 // crashed prior run are cleaned up on the next invocation.
 func Run(repoDir, storeDir string, claudeArgs []string) error {
-	reconcile(repoDir, storeDir) // clear stale links from a prior crash
+	// A stale-link cleanup failure on startup is a warning, not a fatal error:
+	// link() below refuses to clobber and so will surface any genuine conflict,
+	// and aborting here would block the user from running claude at all.
+	if err := reconcile(repoDir, storeDir); err != nil { // clear stale links from a prior crash
+		fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", err)
+	}
 
 	fmt.Fprintln(os.Stderr, "halo: --lite mode — AI files are VISIBLE in the repo while this session runs")
 
 	linked, err := link(repoDir, storeDir)
 	if err != nil {
-		reconcile(repoDir, storeDir)
+		if rerr := reconcile(repoDir, storeDir); rerr != nil {
+			fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", rerr)
+		}
 		return err
 	}
 	defer func() {
+		// A defer cannot cleanly override the claude exit-code-bearing return,
+		// so surface any leftover-link cleanup failure on stderr instead.
+		var errs error
 		for _, name := range linked {
-			removeIfOurLink(filepath.Join(repoDir, name), storeDir)
+			errs = errors.Join(errs, removeIfOurLink(filepath.Join(repoDir, name), storeDir))
+		}
+		if errs != nil {
+			fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", errs)
 		}
 	}()
 
@@ -61,27 +75,34 @@ func link(repoDir, storeDir string) ([]string, error) {
 
 // reconcile removes any managed-name entries in the repo that are halo symlinks
 // (i.e. point into the store), tolerating leftovers from a crashed run.
-func reconcile(repoDir, storeDir string) {
+func reconcile(repoDir, storeDir string) error {
+	var errs error
 	for _, name := range store.Managed {
-		removeIfOurLink(filepath.Join(repoDir, name), storeDir)
+		errs = errors.Join(errs, removeIfOurLink(filepath.Join(repoDir, name), storeDir))
 	}
+	return errs
 }
 
 // removeIfOurLink deletes path only if it is a symlink whose target resolves
-// into storeDir — guaranteeing we never delete a real file.
-func removeIfOurLink(path, storeDir string) {
+// into storeDir — guaranteeing we never delete a real file. It returns nil when
+// path is not one of our links (a no-op is not an error) and a wrapped error
+// only when it identified one of our links but os.Remove failed.
+func removeIfOurLink(path, storeDir string) error {
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		return
+		return nil
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
-		return
+		return nil
 	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(path), target)
 	}
 	if rel, err := filepath.Rel(storeDir, target); err == nil && filepath.IsLocal(rel) {
-		os.Remove(path)
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
 	}
+	return nil
 }

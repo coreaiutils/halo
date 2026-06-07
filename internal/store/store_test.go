@@ -50,6 +50,35 @@ func TestMoveIn(t *testing.T) {
 			t.Fatalf("store copy altered: %q", b)
 		}
 	})
+
+	t.Run("refuses a symlinked managed entry and leaves it in place", func(t *testing.T) {
+		repo, store := t.TempDir(), t.TempDir()
+		// A repo CLAUDE.md that is a symlink to external content must not be
+		// pulled into the store, or halo would expose the link's target.
+		target := filepath.Join(t.TempDir(), "external.md")
+		if err := os.WriteFile(target, []byte("external secret"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(repo, "CLAUDE.md")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		moved, err := MoveIn(repo, store)
+		if err == nil {
+			t.Fatal("MoveIn must error on a symlinked managed entry")
+		}
+		if len(moved) != 0 {
+			t.Fatalf("moved = %v, want nothing moved", moved)
+		}
+		// The symlink must still be present and untouched in the repo.
+		if fi, lerr := os.Lstat(link); lerr != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("symlink should remain in the repo: fi=%v, err=%v", fi, lerr)
+		}
+		// And nothing should have been written into the store.
+		if _, serr := os.Lstat(filepath.Join(store, "CLAUDE.md")); !os.IsNotExist(serr) {
+			t.Fatalf("store must stay empty, got err=%v", serr)
+		}
+	})
 }
 
 // Scaffold seeds a starter CLAUDE.md only when the store has no managed files,

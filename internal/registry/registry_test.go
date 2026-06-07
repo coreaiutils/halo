@@ -1,6 +1,11 @@
 package registry
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // ID must be stable for a path and must not collide for distinct repos that
 // happen to share a basename — otherwise two repos would share one store.
@@ -30,5 +35,62 @@ func TestListSorted(t *testing.T) {
 		if e.RealPath != want[i] {
 			t.Fatalf("List()[%d].RealPath = %q, want %q", i, e.RealPath, want[i])
 		}
+	}
+}
+
+// Update must persist its mutation: a fresh Load after Update sees the entry,
+// proving the locked read-modify-write actually wrote through to disk.
+func TestUpdatePersists(t *testing.T) {
+	t.Setenv("HALO_HOME", t.TempDir())
+
+	const real = "/home/a/myrepo"
+	id := ID(real)
+	if err := Update(func(r *Registry) error {
+		r.Put(Entry{ID: id, RealPath: real, Store: "/s", Mount: "/m"})
+		return nil
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	r, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got, ok := r.Entries[id]
+	if !ok {
+		t.Fatalf("entry %q not persisted across reload", id)
+	}
+	if got.RealPath != real || got.Store != "/s" || got.Mount != "/m" {
+		t.Fatalf("entry mismatch after reload: %+v", got)
+	}
+}
+
+// Save must leave behind a single, valid JSON registry file (no stray temp).
+func TestSaveProducesValidJSON(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HALO_HOME", home)
+
+	r := &Registry{Entries: map[string]Entry{}}
+	r.Put(Entry{ID: ID("/x"), RealPath: "/x"})
+	if err := r.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(home, "registry.json"))
+	if err != nil {
+		t.Fatalf("read registry.json: %v", err)
+	}
+	var back Registry
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatalf("registry.json is not valid JSON: %v", err)
+	}
+	if _, ok := back.Entries[ID("/x")]; !ok {
+		t.Fatalf("saved JSON missing expected entry")
+	}
+
+	// No orphaned temp files should remain after a successful Save.
+	matches, _ := filepath.Glob(filepath.Join(home, "registry-*.json.tmp"))
+	if len(matches) != 0 {
+		t.Fatalf("leftover temp files: %v", matches)
 	}
 }

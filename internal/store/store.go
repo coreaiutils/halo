@@ -43,8 +43,14 @@ func MoveIn(repoDir, storeDir string) ([]string, error) {
 	var moved []string
 	for _, name := range Managed {
 		src := filepath.Join(repoDir, name)
-		if _, err := os.Lstat(src); err != nil {
+		fi, err := os.Lstat(src) // Lstat: do not follow links, we inspect the link itself
+		if err != nil {
 			continue // not present in repo
+		}
+		// Refuse symlinks: moving one into the store would make its external
+		// target halo's source, silently exposing content from outside the repo.
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return moved, fmt.Errorf("%q is a symlink; refusing to move it into the store", name)
 		}
 		dst := filepath.Join(storeDir, name)
 		if _, err := os.Lstat(dst); err == nil {

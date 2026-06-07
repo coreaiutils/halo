@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Entry is one managed repository.
@@ -96,7 +97,10 @@ func Load() (*Registry, error) {
 	return &r, nil
 }
 
-// Save writes the registry atomically (temp file + rename).
+// Save writes the registry atomically (unique temp file + rename). A unique temp
+// name (rather than a fixed registry.json.tmp) keeps concurrent halo processes
+// from clobbering each other's in-flight write, and the rename keeps readers
+// from ever seeing a partial file.
 func (r *Registry) Save() error {
 	p, err := path()
 	if err != nil {
@@ -109,11 +113,65 @@ func (r *Registry) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(p), "registry-*.json.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	// On any failure before the rename, drop the orphaned temp file.
+	cleanup := func() { _ = os.Remove(tmp.Name()) }
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	// fsync so the rename can't expose a metadata-only (zero-length) file after a crash.
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+// Update runs a read-modify-write under an interprocess lock so concurrent halo
+// processes can't lose each other's updates. The flock spans Load → mutate →
+// Save; without it two processes could both Load the same registry and the
+// second Save would silently drop the first's entry.
+func Update(mutate func(*Registry) error) error {
+	h, err := Home()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(h, 0o755); err != nil {
+		return err
+	}
+	// The lock file persists; it carries no data and only serves as the flock target.
+	lock, err := os.OpenFile(filepath.Join(h, "registry.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+
+	r, err := Load()
+	if err != nil {
+		return err
+	}
+	if err := mutate(r); err != nil {
+		return err
+	}
+	return r.Save()
 }
 
 // Put inserts or replaces an entry.

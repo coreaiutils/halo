@@ -21,7 +21,9 @@ func TestRemoveIfOurLink(t *testing.T) {
 		if err := os.Symlink(storeFile, link); err != nil {
 			t.Fatal(err)
 		}
-		removeIfOurLink(link, store)
+		if err := removeIfOurLink(link, store); err != nil {
+			t.Fatalf("removing our link should succeed: %v", err)
+		}
 		if _, err := os.Lstat(link); !os.IsNotExist(err) {
 			t.Fatal("halo symlink should have been removed")
 		}
@@ -32,7 +34,9 @@ func TestRemoveIfOurLink(t *testing.T) {
 		if err := os.WriteFile(real, []byte("user data"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		removeIfOurLink(real, store)
+		if err := removeIfOurLink(real, store); err != nil {
+			t.Fatalf("a no-op on a real file is not an error: %v", err)
+		}
 		if _, err := os.Lstat(real); err != nil {
 			t.Fatal("a real file must never be removed")
 		}
@@ -47,7 +51,9 @@ func TestRemoveIfOurLink(t *testing.T) {
 		if err := os.Symlink(outside, link); err != nil {
 			t.Fatal(err)
 		}
-		removeIfOurLink(link, store)
+		if err := removeIfOurLink(link, store); err != nil {
+			t.Fatalf("a no-op on a foreign symlink is not an error: %v", err)
+		}
 		if _, err := os.Lstat(link); err != nil {
 			t.Fatal("a symlink pointing outside the store must not be removed")
 		}

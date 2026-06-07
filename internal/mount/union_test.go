@@ -3,6 +3,7 @@ package mount
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -65,6 +66,71 @@ func TestCreateBranchRouting(t *testing.T) {
 		if got := r.createBranch(c.parentRel); got != c.want {
 			t.Errorf("createBranch(%q) = %q, want %q", c.parentRel, got, c.want)
 		}
+	}
+}
+
+// branchFor must always send a managed top-level name to the store, even when
+// the repo owns the root, while non-managed root entries still follow the
+// path-preserving repo-first rule.
+func TestBranchForManagedRouting(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	r := &uroot{repo: repo, store: store} // both roots exist; repo owns "".
+
+	cases := []struct {
+		name      string
+		parentRel string
+		entry     string
+		want      string
+	}{
+		{"recreated CLAUDE.md at root -> store", "", "CLAUDE.md", store},
+		{"new .claude at root -> store", "", ".claude", store},
+		{"non-managed root file -> repo", "", "main.go", repo},
+		{"managed name in subdir is not special", "src", "CLAUDE.md", repo},
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if got := r.branchFor(c.parentRel, c.entry); got != c.want {
+			t.Errorf("%s: branchFor(%q,%q) = %q, want %q", c.name, c.parentRel, c.entry, got, c.want)
+		}
+	}
+}
+
+// renameDstBranch must keep renames inside the source's branch: overwriting a
+// store-backed file from the repo is refused (EXDEV), same-branch overwrites
+// and new destinations are allowed in the owning branch.
+func TestRenameDstBranch(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	// CLAUDE.md is store-backed and visible; a repo "draft.md" is the source.
+	mkfile(t, filepath.Join(store, "CLAUDE.md"))
+	mkfile(t, filepath.Join(repo, "draft.md"))
+	mkfile(t, filepath.Join(repo, "other.md"))
+	r := &uroot{repo: repo, store: store}
+
+	repoSrc := filepath.Join(repo, "draft.md")
+	storeSrc := filepath.Join(store, "CLAUDE.md")
+
+	// Repo source over the visible store CLAUDE.md: cross-branch, must refuse.
+	if _, errno := r.renameDstBranch(repoSrc, "", "CLAUDE.md"); errno != syscall.EXDEV {
+		t.Errorf("repo->store overwrite: errno = %v, want EXDEV", errno)
+	}
+	// Store source over the store CLAUDE.md: same branch, allowed in store.
+	if br, errno := r.renameDstBranch(storeSrc, "", "CLAUDE.md"); errno != 0 || br != store {
+		t.Errorf("store->store overwrite: (%q,%v), want store,0", br, errno)
+	}
+	// Repo source to a new managed name at root: branchFor sends it to the store,
+	// which is cross-branch from the repo source, so it must be refused.
+	if _, errno := r.renameDstBranch(repoSrc, "", ".claude"); errno != syscall.EXDEV {
+		t.Errorf("repo->new managed: errno = %v, want EXDEV", errno)
+	}
+	// Repo source over an existing repo file: same branch, allowed in repo.
+	if br, errno := r.renameDstBranch(repoSrc, "", "other.md"); errno != 0 || br != repo {
+		t.Errorf("repo->repo overwrite: (%q,%v), want repo,0", br, errno)
+	}
+	// Repo source to a brand-new non-managed root entry: allowed in repo.
+	if br, errno := r.renameDstBranch(repoSrc, "", "new.md"); errno != 0 || br != repo {
+		t.Errorf("repo->new repo file: (%q,%v), want repo,0", br, errno)
 	}
 }
 

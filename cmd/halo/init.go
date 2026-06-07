@@ -37,12 +37,12 @@ func (InitCmd) Run() error {
 		return err
 	}
 
-	reg, err := registry.Load()
-	if err != nil {
-		return err
-	}
-	reg.Put(registry.Entry{ID: id, RealPath: repo, Store: storeDir, Mount: mountDir})
-	if err := reg.Save(); err != nil {
+	// Register under the interprocess lock so a concurrent `halo init` can't
+	// drop this entry via a stale read-modify-write.
+	if err := registry.Update(func(reg *registry.Registry) error {
+		reg.Put(registry.Entry{ID: id, RealPath: repo, Store: storeDir, Mount: mountDir})
+		return nil
+	}); err != nil {
 		return err
 	}
 

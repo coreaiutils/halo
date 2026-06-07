@@ -21,8 +21,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
+	"github.com/alexrios/halo/internal/store"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
@@ -56,6 +58,17 @@ func (r *uroot) createBranch(parentRel string) string {
 		return r.repo
 	}
 	return r.store
+}
+
+// branchFor picks the branch for a NEW entry named name under parentRel. A
+// managed top-level name (CLAUDE.md, .claude) must always land in the store, so
+// a recreated managed file never escapes back into the repo. Everything else
+// follows the path-preserving createBranch rule.
+func (r *uroot) branchFor(parentRel, name string) string {
+	if parentRel == "" && slices.Contains(store.Managed, name) {
+		return r.store
+	}
+	return r.createBranch(parentRel)
 }
 
 // node is one inode in the union, identified by its path relative to the mount
@@ -187,7 +200,7 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 
 func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	rel := n.child(name)
-	branch := n.root.createBranch(n.rel)
+	branch := n.root.branchFor(n.rel, name)
 	abs := filepath.Join(branch, rel)
 	fd, err := syscall.Open(abs, int(flags)|os.O_CREATE, mode)
 	if err != nil {
@@ -206,7 +219,7 @@ func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint3
 
 func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	rel := n.child(name)
-	abs := filepath.Join(n.root.createBranch(n.rel), rel)
+	abs := filepath.Join(n.root.branchFor(n.rel, name), rel)
 	if err := os.Mkdir(abs, os.FileMode(mode)); err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -236,6 +249,11 @@ func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	// We don't support RENAME_EXCHANGE/RENAME_NOREPLACE: their atomic semantics
+	// can't be honored across the two branches, so reject any nonzero flags.
+	if flags != 0 {
+		return syscall.EINVAL
+	}
 	src, ok := n.root.resolve(n.child(name))
 	if !ok {
 		return syscall.ENOENT
@@ -244,14 +262,42 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 	if !ok {
 		return syscall.EXDEV
 	}
-	dstBranch := n.root.createBranch(np.rel)
-	// Cross-branch renames would silently relocate content between the repo and
-	// the store; refuse them rather than corrupt the separation.
-	if !withinBranch(src, dstBranch) {
-		return syscall.EXDEV
+	dstBranch, errno := n.root.renameDstBranch(src, np.rel, newName)
+	if errno != 0 {
+		return errno
 	}
 	dst := filepath.Join(dstBranch, np.child(newName))
 	return fs.ToErrno(syscall.Rename(src, dst))
+}
+
+// renameDstBranch picks the branch the rename destination must land in, given
+// the source's backing path and the destination's parent dir and name.
+//
+// If a visible destination already exists, the rename must target the branch
+// that owns it (so we never write a hidden shadow over the store's managed
+// file); a cross-branch overwrite is refused with EXDEV. If the destination is
+// new, route it with branchFor. Either way the result must stay within the
+// source's branch, preserving the no-cross-branch-relocation invariant.
+func (r *uroot) renameDstBranch(src, dstParentRel, newName string) (string, syscall.Errno) {
+	var dstBranch string
+	if vis, ok := r.resolve(filepath.Join(dstParentRel, newName)); ok {
+		// Overwrite: the destination branch is whichever branch owns the visible
+		// file. resolve() returns a path under exactly one of the two roots.
+		switch {
+		case withinBranch(vis, r.store):
+			dstBranch = r.store
+		default:
+			dstBranch = r.repo
+		}
+	} else {
+		dstBranch = r.branchFor(dstParentRel, newName)
+	}
+	// Cross-branch renames would silently relocate content between the repo and
+	// the store; refuse them rather than corrupt the separation.
+	if !withinBranch(src, dstBranch) {
+		return "", syscall.EXDEV
+	}
+	return dstBranch, 0
 }
 
 func withinBranch(abs, branch string) bool {
@@ -273,7 +319,7 @@ func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 
 func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	rel := n.child(name)
-	abs := filepath.Join(n.root.createBranch(n.rel), rel)
+	abs := filepath.Join(n.root.branchFor(n.rel, name), rel)
 	if err := os.Symlink(target, abs); err != nil {
 		return nil, fs.ToErrno(err)
 	}
