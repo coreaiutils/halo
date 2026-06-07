@@ -1,0 +1,29 @@
+[book]
+title = "halo: invisible per-repo AI context"
+authors = ["Alex Rios"]
+description = "Documentation for halo: keep CLAUDE.md and .claude/ out of your repository while Claude Code still sees them, via an in-process FUSE union mount."
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/alexrios/halo"
+edit-url-template = "https://github.com/alexrios/halo/edit/master/docs/{path}"
+# Base path for the project Pages site (https://alexrios.github.io/halo/), used by
+# the 404 page and generated absolute links. Change to "/" for a custom domain or
+# user/org Pages.
+site-url = "/halo/"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+no-section-label = false
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.search]
+enable = true
+limit-results = 30
+use-boolean-and = true
+
+[output.html.playground]
+runnable = false

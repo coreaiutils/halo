@@ -58,6 +58,18 @@ mise tasks          # list all tasks (build, test, vet, fmt, check, ...)
 Requires a FUSE engine: `fuse3` on Linux, macFUSE on macOS. Without one, use
 `--lite` (see below).
 
+## Documentation
+
+The full documentation lives in the mdbook, published at
+**<https://alexrios.github.io/halo/>** (source under [`docs/`](docs/src/SUMMARY.md)):
+getting started, how the union mount works, the CLI reference, and the routing &
+safety internals. Build and read it locally:
+
+```sh
+mise run docs        # build to docs/book/
+mise run docs:serve  # live-reload preview at http://localhost:3000
+```
+
 ## Use
 
 ```sh

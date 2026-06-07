@@ -1,0 +1,53 @@
+# Introduction
+
+`halo` keeps AI-agent context files — `CLAUDE.md` and `.claude/` — **out of your
+repository entirely**, while Claude Code still sees them during development. They
+never appear in `ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`,
+not even mid-session.
+
+Status: Linux only for now. macOS has a planned FUSE engine path but is not yet
+supported (see [Installation](./getting-started/installation.md)).
+
+## The problem
+
+A file can't be both "invisible to me" and "visible to the agent" in the same
+directory. The usual workarounds — gitignoring the files, stuffing them in a
+side folder, symlinking them in — all leave clutter somewhere: in the working
+tree, in `git status`, or in your editor.
+
+## The idea: two views, one project
+
+halo gives you two paths over the same project:
+
+```
+~/.halo/store/<repo-id>/      AI context lives here (the source of truth)
+    CLAUDE.md
+    .claude/...
+        │  unioned via in-process FUSE with
+        ▼
+~/dev/labs/foo/               your real repo — pristine, never touched
+        │  presented at
+        ▼
+~/.halo/mnt/<repo-id>/        what `halo claude` runs inside
+    src/ ...      → real repo (read/write passthrough)
+    CLAUDE.md     → store
+    .claude/      → store
+```
+
+You, your editor, and `git` use the **real repo** and never see the AI files.
+Claude runs against the **mount**, where they transparently exist. When the
+session ends, the mount is torn down and your repo directory is exactly as it
+was.
+
+## How it fits together
+
+- The **store** holds the AI files, outside the repo, under `~/.halo`.
+- A **FUSE union mount** merges the real repo with the store, presenting both at
+  a mountpoint. Reads prefer the store; writes are routed back to whichever
+  branch owns the path, so no copy-back daemon is needed.
+- A **registry** maps each repo's real path to its store and mountpoint.
+- A **`--lite` fallback** uses symlinks instead of FUSE for locked-down machines,
+  at the cost of a weaker (files-visible-during-session) guarantee.
+
+Start with the [Quick Start](./getting-started/quick-start.md), or read
+[The Union Mount](./how-it-works/union-mount.md) to understand the model.
