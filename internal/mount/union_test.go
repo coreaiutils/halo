@@ -97,6 +97,36 @@ func TestBranchForManagedRouting(t *testing.T) {
 	}
 }
 
+// branchFor must route children of a directory by the VISIBLE parent's branch.
+// When a dir exists in BOTH branches, resolve() surfaces the store copy, so its
+// new children must land in the store too -- not in the hidden repo dir, which
+// would leak managed content into the repo. (Routing by mere repo presence, as
+// createBranch does, would pick the repo and regress this.)
+func TestBranchForStoreShadowedParent(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	// .claude exists in both branches; the store copy is the visible one.
+	if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(store, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &uroot{repo: repo, store: store}
+
+	if got := r.branchFor(".claude", "x.md"); got != store {
+		t.Errorf("branchFor(.claude, x.md) = %q, want store %q", got, store)
+	}
+	// Sanity: with the same layout, createBranch (the old rule) would mis-route
+	// to the repo, which is exactly the bug branchFor now avoids.
+	if got := r.createBranch(".claude"); got != repo {
+		t.Errorf("createBranch(.claude) = %q, want repo %q (documents the bug)", got, repo)
+	}
+}
+
+// NOTE: Setattr (timestamps/ownership) and Readdir error propagation are live
+// FUSE behaviors exercised through a real *node and mounted filesystem; they are
+// not unit-tested here, which would require standing up an actual mount.
+
 // renameDstBranch must keep renames inside the source's branch: overwriting a
 // store-backed file from the repo is refused (EXDEV), same-branch overwrites
 // and new destinations are allowed in the owning branch.

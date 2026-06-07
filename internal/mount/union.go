@@ -27,6 +27,7 @@ import (
 	"github.com/alexrios/halo/internal/store"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"golang.org/x/sys/unix"
 )
 
 // uroot holds the two backing branch roots shared by every node in the mount.
@@ -60,15 +61,37 @@ func (r *uroot) createBranch(parentRel string) string {
 	return r.store
 }
 
-// branchFor picks the branch for a NEW entry named name under parentRel. A
-// managed top-level name (CLAUDE.md, .claude) must always land in the store, so
-// a recreated managed file never escapes back into the repo. Everything else
-// follows the path-preserving createBranch rule.
+// branchFor picks the branch for a NEW entry named name under parentRel.
+//
+// At the root a managed name (CLAUDE.md, .claude) must always land in the store,
+// so a recreated managed file never escapes back into the repo; other root
+// entries prefer the repo.
+//
+// Below the root we route to whichever branch owns the VISIBLE parent, i.e. the
+// one resolve() shows. This matters when both branches hold the parent dir (e.g.
+// a store .claude shadowing a repo .claude): resolve() surfaces the store dir,
+// so its new children must land in the store too. Routing by mere repo presence
+// (as createBranch does) would write them into the hidden repo dir, leaking
+// managed content into the repo. resolve() reports the store branch first, so
+// withinBranch(abs, store) tells us which branch is actually visible.
+//
+// If the parent doesn't resolve at all (can't happen via FUSE, since Lookup
+// gates child ops on an existing parent) we keep prior behavior via createBranch.
 func (r *uroot) branchFor(parentRel, name string) string {
-	if parentRel == "" && slices.Contains(store.Managed, name) {
+	if parentRel == "" {
+		if slices.Contains(store.Managed, name) {
+			return r.store
+		}
+		return r.createBranch(parentRel) // shared root prefers repo
+	}
+	abs, ok := r.resolve(parentRel)
+	if !ok {
+		return r.createBranch(parentRel)
+	}
+	if withinBranch(abs, r.store) {
 		return r.store
 	}
-	return r.createBranch(parentRel)
+	return r.repo
 }
 
 // node is one inode in the union, identified by its path relative to the mount
@@ -126,7 +149,12 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	for _, base := range []string{n.root.store, n.root.repo} {
 		des, err := os.ReadDir(filepath.Join(base, n.rel))
 		if err != nil {
-			continue // branch may not have this directory
+			if os.IsNotExist(err) {
+				continue // branch legitimately lacks this dir
+			}
+			// A permission/I/O error must surface, not masquerade as a partial
+			// (but successful) listing.
+			return nil, fs.ToErrno(err)
 		}
 		for _, de := range des {
 			if seen[de.Name()] {
@@ -175,6 +203,42 @@ func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 	}
 	if m, set := in.GetMode(); set {
 		if err := syscall.Chmod(abs, m); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	// Timestamps: apply atime/mtime together so a partial set (only one of them)
+	// doesn't clobber the other; UTIME_OMIT leaves the unset side untouched.
+	// AT_SYMLINK_NOFOLLOW stamps the symlink itself, never its target.
+	atime, aset := in.GetATime()
+	mtime, mset := in.GetMTime()
+	if aset || mset {
+		ts := [2]unix.Timespec{
+			{Sec: 0, Nsec: unix.UTIME_OMIT},
+			{Sec: 0, Nsec: unix.UTIME_OMIT},
+		}
+		if aset {
+			ts[0] = unix.Timespec{Sec: atime.Unix(), Nsec: int64(atime.Nanosecond())}
+		}
+		if mset {
+			ts[1] = unix.Timespec{Sec: mtime.Unix(), Nsec: int64(mtime.Nanosecond())}
+		}
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, abs, ts[:], unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	// Ownership: Lchown is symlink-safe (operates on the link, not its target).
+	uid, uset := in.GetUID()
+	gid, gset := in.GetGID()
+	if uset || gset {
+		// -1 leaves the unset id unchanged.
+		cu, cg := -1, -1
+		if uset {
+			cu = int(uid)
+		}
+		if gset {
+			cg = int(gid)
+		}
+		if err := os.Lchown(abs, cu, cg); err != nil {
 			return fs.ToErrno(err)
 		}
 	}
@@ -232,6 +296,12 @@ func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.En
 	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
 }
 
+// Unlink deletes the visible entry without an overlay whiteout. With a managed
+// name shadowed in both branches, removing the store copy would reveal the repo
+// copy underneath. halo accepts this: managed names are assumed to live only in
+// the store (enforced at `halo init` by store.MoveIn's refusal to clobber an
+// existing repo copy), so in normal use no shadowed repo copy exists to reveal.
+// Whiteouts are therefore intentionally not implemented.
 func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
 	abs, ok := n.root.resolve(n.child(name))
 	if !ok {

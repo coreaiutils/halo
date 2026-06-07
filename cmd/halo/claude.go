@@ -48,7 +48,13 @@ func (c *ClaudeCmd) Run() error {
 	cmd := exec.Command("claude", c.Args...)
 	cmd.Dir = ctx.entry.Mount
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return runExit(cmd.Run())
+	runErr := cmd.Run()
+	// runExit may os.Exit on a nonzero claude exit, which bypasses the
+	// deferred server.Unmount() and leaks the FUSE mount. Tear down
+	// explicitly first. The defer remains a backstop for earlier returns;
+	// a redundant second Unmount returns an already-ignored error.
+	_ = server.Unmount()
+	return runExit(runErr)
 }
 
 // runExit propagates a child process exit code instead of always returning 1.

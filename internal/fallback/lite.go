@@ -90,7 +90,7 @@ func reconcile(repoDir, storeDir string) error {
 func removeIfOurLink(path, storeDir string) error {
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		return nil
+		return nil // never touch a non-symlink (a real file)
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
@@ -99,10 +99,42 @@ func removeIfOurLink(path, storeDir string) error {
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(path), target)
 	}
-	if rel, err := filepath.Rel(storeDir, target); err == nil && filepath.IsLocal(rel) {
-		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("remove %s: %w", path, err)
-		}
+
+	// Resolve the store root's symlink components once so the containment check
+	// below compares canonical paths. If the store root itself can't be resolved
+	// we have no trustworthy boundary, so leave the link alone.
+	storeRoot, err := filepath.EvalSymlinks(storeDir)
+	if err != nil {
+		return nil
+	}
+
+	// The lexical check (filepath.Rel + IsLocal on the raw target) is unsafe: a
+	// target like storeRoot/intermediate/foo is judged "inside" even when
+	// intermediate is itself a symlink escaping the store. Canonicalize the
+	// target's PARENT directory (resolving every directory component) but do NOT
+	// dereference the final element: a genuine halo link points AT storeRoot/<name>,
+	// and whether that store entry is itself a symlink is irrelevant to ownership
+	// (following it would wrongly keep a real halo link). Resolving the parent
+	// still catches an escaping intermediate symlink, and Join+contains on the base
+	// rejects a target that escapes via its final element (e.g. storeRoot/..). This
+	// also handles a dangling link left after the store file was deleted.
+	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return nil // no trustworthy boundary; leave unknown links alone
+	}
+	if !contains(storeRoot, filepath.Join(parent, filepath.Base(target))) {
+		return nil
+	}
+
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove %s: %w", path, err)
 	}
 	return nil
+}
+
+// contains reports whether p is root itself or lies beneath it, using the
+// canonical (already symlink-resolved) paths supplied by the caller.
+func contains(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && filepath.IsLocal(rel)
 }

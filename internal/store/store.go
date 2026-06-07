@@ -40,7 +40,9 @@ func Scaffold(storeDir string) (created bool, err error) {
 // store, leaving the repo tree clean. It refuses to clobber an existing store
 // entry. Returns the list of paths it moved.
 func MoveIn(repoDir, storeDir string) ([]string, error) {
-	var moved []string
+	// PASS 1 (preflight): validate every managed entry before touching anything,
+	// so a refusal on a later name can't leave an earlier name half-moved.
+	var toMove []string
 	for _, name := range Managed {
 		src := filepath.Join(repoDir, name)
 		fi, err := os.Lstat(src) // Lstat: do not follow links, we inspect the link itself
@@ -50,17 +52,30 @@ func MoveIn(repoDir, storeDir string) ([]string, error) {
 		// Refuse symlinks: moving one into the store would make its external
 		// target halo's source, silently exposing content from outside the repo.
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return moved, fmt.Errorf("%q is a symlink; refusing to move it into the store", name)
+			return nil, fmt.Errorf("%q is a symlink; refusing to move it into the store", name)
 		}
+		if _, err := os.Lstat(filepath.Join(storeDir, name)); err == nil {
+			return nil, fmt.Errorf("%q exists in both repo and store; resolve manually", name)
+		}
+		toMove = append(toMove, name)
+	}
+
+	// PASS 2 (mutate): all entries passed preflight, so move them. If a rename
+	// fails partway (e.g. an I/O error), best-effort roll back the already-moved
+	// names so a failure never leaves a partial move behind.
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		return nil, err
+	}
+	var moved []string
+	for _, name := range toMove {
+		src := filepath.Join(repoDir, name)
 		dst := filepath.Join(storeDir, name)
-		if _, err := os.Lstat(dst); err == nil {
-			return moved, fmt.Errorf("%q exists in both repo and store; resolve manually", name)
-		}
-		if err := os.MkdirAll(storeDir, 0o755); err != nil {
-			return moved, err
-		}
 		if err := os.Rename(src, dst); err != nil {
-			return moved, fmt.Errorf("move %s into store: %w", name, err)
+			for _, done := range moved {
+				// Best-effort rollback; ignore errors, the original failure wins.
+				_ = os.Rename(filepath.Join(storeDir, done), filepath.Join(repoDir, done))
+			}
+			return nil, fmt.Errorf("move %s into store: %w", name, err)
 		}
 		moved = append(moved, name)
 	}

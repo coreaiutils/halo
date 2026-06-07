@@ -58,4 +58,66 @@ func TestRemoveIfOurLink(t *testing.T) {
 			t.Fatal("a symlink pointing outside the store must not be removed")
 		}
 	})
+
+	t.Run("never deletes a link escaping via a symlinked store component", func(t *testing.T) {
+		// `escape` lives inside the store but points to an external dir, so a
+		// target of store/escape/foo is lexically "inside" yet really escapes.
+		external := t.TempDir()
+		if err := os.WriteFile(filepath.Join(external, "foo"), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(external, filepath.Join(store, "escape")); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(repo, "escape-link")
+		if err := os.Symlink(filepath.Join(store, "escape", "foo"), link); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeIfOurLink(link, store); err != nil {
+			t.Fatalf("a no-op on an escaping link is not an error: %v", err)
+		}
+		if _, err := os.Lstat(link); err != nil {
+			t.Fatal("a link resolving outside the store must not be removed")
+		}
+	})
+
+	t.Run("removes our link even when the store entry is itself a symlink", func(t *testing.T) {
+		// A genuine halo link points AT store/<name>; whether that store entry is
+		// itself a symlink (here, to external content) is irrelevant to ownership —
+		// the link is still ours and must be cleaned up, not followed and kept.
+		external := filepath.Join(t.TempDir(), "real-claude.md")
+		if err := os.WriteFile(external, []byte("ctx"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		storeEntry := filepath.Join(store, "LINKED.md")
+		if err := os.Symlink(external, storeEntry); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(repo, "LINKED.md")
+		if err := os.Symlink(storeEntry, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeIfOurLink(link, store); err != nil {
+			t.Fatalf("removing our link should succeed: %v", err)
+		}
+		if _, err := os.Lstat(link); !os.IsNotExist(err) {
+			t.Fatal("our link must be removed even when the store entry is a symlink")
+		}
+	})
+
+	t.Run("removes a dangling halo link whose store file was deleted", func(t *testing.T) {
+		// halo links point straight at store/<name>; if the store file is gone
+		// the link dangles but is still ours and must be cleaned up.
+		gone := filepath.Join(store, "GONE.md")
+		link := filepath.Join(repo, "GONE.md")
+		if err := os.Symlink(gone, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeIfOurLink(link, store); err != nil {
+			t.Fatalf("removing a dangling halo link should succeed: %v", err)
+		}
+		if _, err := os.Lstat(link); !os.IsNotExist(err) {
+			t.Fatal("a dangling halo link should have been removed")
+		}
+	})
 }
