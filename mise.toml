@@ -1,5 +1,6 @@
 [tools]
 go = "1.26.4"
+staticcheck = "2026.1"
 
 [env]
 # Build output for `mise run install`.
@@ -29,10 +30,14 @@ run = "go vet ./..."
 description = "Format all Go sources"
 run = "go fmt ./..."
 
+[tasks.lint]
+description = "Run staticcheck"
+run = "staticcheck ./..."
+
 [tasks.tidy]
 description = "Tidy go.mod / go.sum"
 run = "go mod tidy"
 
 [tasks.check]
-description = "Format, vet, and test"
-depends = ["fmt", "vet", "test"]
+description = "Format, vet, lint, and test"
+depends = ["fmt", "vet", "lint", "test"]
