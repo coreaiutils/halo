@@ -88,8 +88,9 @@ directory was never modified.
 | Command | Purpose |
 |---|---|
 | `halo init` | register repo, move existing AI files into the store, seed `.git/info/exclude` |
-| `halo claude [args]` | mount + launch claude in the mount (passes args through) |
-| `halo claude --lite` | no-FUSE fallback |
+| `halo claude [args]` | mount + launch claude in the mount (auto-falls back to `--lite` if FUSE is unavailable or the mount fails) |
+| `halo claude --lite` | force the no-FUSE fallback |
+| `halo claude --fuse-only` | require the FUSE mount; abort instead of falling back to `--lite` |
 | `halo mount` / `halo umount` | leave a mount running / tear it down |
 | `halo edit` | open the store in `$EDITOR` |
 | `halo status` | list managed repos and mount state |
@@ -101,6 +102,12 @@ For locked-down machines or CI: halo symlinks the store files into the repo for
 the session and removes them on exit (leftovers from a crash are cleaned on the
 next run). **Weaker guarantee** — the files are visible in the repo *while the
 session runs*. halo prints a warning when this mode is active.
+
+`halo claude` enters this mode automatically when no FUSE engine is present or
+the mount fails to come up (a wedged mount is bounded by a short timeout rather
+than hanging). To keep the strong invisibility guarantee and never silently
+degrade, pass `--fuse-only`: halo then aborts with an error instead of falling
+back.
 
 ## State
 
