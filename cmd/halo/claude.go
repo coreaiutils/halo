@@ -15,8 +15,9 @@ import (
 // ClaudeCmd mounts the union and launches claude inside it. Any arguments after
 // the flags are passed through to claude verbatim.
 type ClaudeCmd struct {
-	Lite bool     `help:"no-FUSE fallback (files visible during session)."`
-	Args []string `arg:"" optional:"" passthrough:"" help:"arguments passed through to claude."`
+	Lite     bool     `xor:"engine" help:"no-FUSE fallback (files visible during session)."`
+	FuseOnly bool     `name:"fuse-only" xor:"engine" help:"require the FUSE mount; abort instead of falling back to --lite."`
+	Args     []string `arg:"" optional:"" passthrough:"" help:"arguments passed through to claude."`
 }
 
 func (c *ClaudeCmd) Run() error {
@@ -25,16 +26,29 @@ func (c *ClaudeCmd) Run() error {
 		return err
 	}
 
-	if c.Lite || mount.EngineAvailable() != nil {
-		if !c.Lite {
-			fmt.Fprintln(os.Stderr, "halo: FUSE unavailable, using --lite")
+	if c.Lite {
+		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, c.Args))
+	}
+
+	// Try FUSE first. Any failure — no engine present, or a mount that won't
+	// come up — degrades to lite, unless --fuse-only pins us to FUSE, in which
+	// case we abort with an actionable error rather than silently weakening the
+	// invisibility guarantee.
+	if err := mount.EngineAvailable(); err != nil {
+		if c.FuseOnly {
+			return fmt.Errorf("--fuse-only: FUSE engine unavailable: %w", err)
 		}
+		fmt.Fprintf(os.Stderr, "halo: FUSE unavailable (%v); falling back to --lite\n", err)
 		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, c.Args))
 	}
 
 	server, err := mount.Mount(ctx.repo, ctx.entry.Store, ctx.entry.Mount)
 	if err != nil {
-		return err
+		if c.FuseOnly {
+			return fmt.Errorf("--fuse-only: FUSE mount failed: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "halo: FUSE mount failed (%v); falling back to --lite\n", err)
+		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, c.Args))
 	}
 	// Ensure teardown on signal as well as normal exit.
 	stop := make(chan os.Signal, 1)

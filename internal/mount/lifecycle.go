@@ -37,6 +37,13 @@ func EngineAvailable() error {
 	}
 }
 
+// mountTimeout bounds how long we wait for the FUSE mount to come up. A present-
+// but-unusable engine (e.g. the macFUSE kext not loaded/approved on macOS) can
+// make fs.Mount block indefinitely instead of failing; the timeout turns that
+// wedge into an error so callers can fall back to lite or abort cleanly. Well
+// under MountCmd's 30s readiness backstop so this fires first with a clear cause.
+const mountTimeout = 10 * time.Second
+
 // Mount mounts the union of repo+store at mountpoint and starts serving in the
 // background. The returned server is live; call server.Unmount() to tear it
 // down or server.Wait() to block until it is unmounted.
@@ -52,11 +59,34 @@ func Mount(repo, store, mountpoint string) (*fuse.Server, error) {
 	}
 	opts.MountOptions.FsName = "halo:" + repo
 	opts.MountOptions.Name = "halo"
-	server, err := fs.Mount(mountpoint, NewRoot(repo, store), opts)
-	if err != nil {
-		return nil, fmt.Errorf("mount %s: %w", mountpoint, err)
+
+	type result struct {
+		server *fuse.Server
+		err    error
 	}
-	return server, nil
+	// Buffered so the goroutine can always send and exit even after we time out.
+	done := make(chan result, 1)
+	go func() {
+		server, err := fs.Mount(mountpoint, NewRoot(repo, store), opts)
+		done <- result{server, err}
+	}()
+
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return nil, fmt.Errorf("mount %s: %w", mountpoint, r.err)
+		}
+		return r.server, nil
+	case <-time.After(mountTimeout):
+		// fs.Mount is wedged. Reap a late-arriving server so a mount that comes
+		// up after we've given up doesn't leak a live mount behind our back.
+		go func() {
+			if r := <-done; r.server != nil {
+				_ = r.server.Unmount()
+			}
+		}()
+		return nil, fmt.Errorf("mount %s: timed out after %s; is the FUSE engine usable? (on macOS the macFUSE kext may need approval)", mountpoint, mountTimeout)
+	}
 }
 
 // Mounted reports whether a path is currently a mountpoint by checking whether
