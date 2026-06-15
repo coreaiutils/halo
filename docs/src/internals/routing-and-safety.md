@@ -28,7 +28,7 @@ directory**:
 - Below the root, halo resolves the parent and creates in whichever branch
   actually owns it. Because resolution is store-first, a store directory that
   *shadows* a same-named repo directory (e.g. a store `.claude` over a repo
-  `.claude`) keeps its new children in the **store** — they never leak into the
+  `.claude`) keeps its new children in the **store**; they never leak into the
   hidden repo directory.
 
 This routing is applied uniformly to create, mkdir, and symlink, and to the
@@ -56,7 +56,7 @@ a plain rename.
 ### No whiteouts (by design)
 
 halo implements no overlay-style whiteout layer. It assumes managed names live
-**only** in the store — an invariant `halo init` enforces by refusing to move a
+**only** in the store, an invariant `halo init` enforces by refusing to move a
 managed file that exists in both the repo and the store. In normal use there is
 therefore no shadowed repo copy for a delete to reveal.
 
@@ -87,8 +87,8 @@ In [`--lite` mode](../how-it-works/store-and-lite-mode.md), cleanup removes a re
 entry only when **all** of these hold:
 
 1. it is a symlink (never a real file),
-2. its target — after canonicalizing the symlink components of the target's
-   parent directory — resolves **inside** the store.
+2. its target, after canonicalizing the symlink components of the target's
+   parent directory, resolves **inside** the store.
 
 Resolving the parent (rather than dereferencing the final element) catches a
 symlinked intermediate directory that escapes the store, while still cleaning up
@@ -100,12 +100,15 @@ halo never deletes a file it did not create.
 
 A detached `halo mount` launches a hidden `__serve` child and learns the outcome
 over a readiness pipe (the child signals `ok` once the mount is up, or an error).
-The parent reports success only on a real signal — with a kernel
-`Mounted()` check as an authoritative tiebreaker — so a slow or failed mount is
+The parent reports success only on a real signal (with a kernel
+`Mounted()` check as an authoritative tiebreaker), so a slow or failed mount is
 never misreported.
 
 ## Platform
 
-halo is Linux-only for now. It uses Linux/POSIX FUSE and syscall APIs directly;
-the `lifecycle.go` macFUSE branch is aspirational and the package does not yet
-build for macOS. Windows is out of scope.
+halo builds and runs on **Linux and macOS**. It uses POSIX FUSE and syscall APIs
+directly; the few platform differences (the `stat` mode-bits width and the
+`UTIME_OMIT` sentinel that leaves a timestamp untouched) are isolated in small
+build-tagged shims (`utimeomit_{linux,darwin}.go`). The default mount mode needs
+a FUSE engine (`fuse3`/`fuse` on Linux, macFUSE on macOS); `--lite` mode needs
+neither. Windows is out of scope.

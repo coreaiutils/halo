@@ -2,8 +2,8 @@
 
 halo presents a single directory that is the **union** of two backing branches:
 
-- **repo** — your real repository, read/write passthrough.
-- **store** — the AI-context store (`CLAUDE.md`, `.claude/`) under `~/.halo`.
+- **repo**: your real repository, read/write passthrough.
+- **store**: the AI-context store (`CLAUDE.md`, `.claude/`) under `~/.halo`.
 
 The union is served by an in-process FUSE filesystem (built on
 [go-fuse](https://github.com/hanwen/go-fuse)). Nothing is copied between the two
@@ -12,7 +12,7 @@ branches; the filesystem just decides, per operation, which branch to act on.
 ## Reads prefer the store
 
 When resolving an **existing** path, halo checks the store first, then the repo.
-Because the AI files live only in the store, they always win — and everything
+Because the AI files live only in the store, they always win, and everything
 else falls through to the real repo.
 
 ```
@@ -41,8 +41,8 @@ The precise routing rule, including how shadowed directories are handled, is in
 
 ## Why FUSE
 
-Because the union is a real filesystem, the agent's tools — `cat`, editors,
-`grep`, `git`, build systems — all work unmodified against the mount. Your own
+Because the union is a real filesystem, the agent's tools (`cat`, editors,
+`grep`, `git`, build systems) all work unmodified against the mount. Your own
 tools, pointed at the real repo, never see the AI files. The two views are
 genuinely separate directories backed by the same project.
 
@@ -54,7 +54,7 @@ as untracked changes. This is a no-op when the repo is not a git working tree.
 
 ## Lifecycle
 
-`halo claude` mounts, runs `claude` in the mount, and unmounts on exit — wired to
+`halo claude` mounts, runs `claude` in the mount, and unmounts on exit, wired to
 both normal return and signals. `halo mount` instead launches a **detached**
 server (via a hidden `__serve` subcommand) that keeps serving until
 `halo umount`. The detached parent waits for the child to signal readiness over

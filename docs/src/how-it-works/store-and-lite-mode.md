@@ -45,7 +45,7 @@ printing a notice when it does.
 ### The weaker guarantee
 
 Unlike the FUSE union, lite mode makes the AI files **visible in the repo while
-the session runs** — they show up in `ls`, your editor, and `grep` until the
+the session runs**: they show up in `ls`, your editor, and `grep` until the
 session ends. halo prints a warning whenever lite mode is active so this is never
 a surprise.
 

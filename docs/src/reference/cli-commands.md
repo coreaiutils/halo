@@ -1,6 +1,6 @@
 # CLI Commands
 
-`halo` — invisible AI context for Claude Code. Every command operates on
+`halo`: invisible AI context for Claude Code. Every command operates on
 the repo containing your current working directory (resolved to the git
 top-level, or the working directory if it is not a git repo).
 
@@ -57,7 +57,7 @@ if the repo is not currently mounted.
 ## `halo edit`
 
 Opens the store directory in `$EDITOR` (falling back to `vi`). This is where you
-author `CLAUDE.md` and `.claude/` — they never touch the repo.
+author `CLAUDE.md` and `.claude/`; they never touch the repo.
 
 ## `halo status`
 
@@ -68,7 +68,7 @@ Lists managed repos and, for each, whether it is currently mounted (`idle` vs
 
 Diagnostics:
 
-- whether a usable FUSE engine is present (with install hints if not — `--lite`
+- whether a usable FUSE engine is present (with install hints if not; `--lite`
   still works either way),
 - whether `claude` is on your `PATH`,
 - per registered repo: whether the store exists and whether it is mounted.

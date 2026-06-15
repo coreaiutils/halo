@@ -1,18 +1,19 @@
 # Introduction
 
-`halo` keeps AI-agent context files — `CLAUDE.md` and `.claude/` — **out of your
+`halo` keeps AI-agent context files (`CLAUDE.md` and `.claude/`) **out of your
 repository entirely**, while Claude Code still sees them during development. They
 never appear in `ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`,
 not even mid-session.
 
-Status: Linux only for now. macOS has a planned FUSE engine path but is not yet
-supported (see [Installation](./getting-started/installation.md)).
+Status: Linux and macOS are supported (macOS needs macFUSE for the default mount
+mode; `--lite` needs neither). Windows is out of scope. See
+[Installation](./getting-started/installation.md).
 
 ## The problem
 
 A file can't be both "invisible to me" and "visible to the agent" in the same
-directory. The usual workarounds — gitignoring the files, stuffing them in a
-side folder, symlinking them in — all leave clutter somewhere: in the working
+directory. The usual workarounds (gitignoring the files, stuffing them in a
+side folder, symlinking them in) all leave clutter somewhere: in the working
 tree, in `git status`, or in your editor.
 
 ## The idea: two views, one project
@@ -25,7 +26,7 @@ halo gives you two paths over the same project:
     .claude/...
         │  unioned via in-process FUSE with
         ▼
-~/dev/labs/foo/               your real repo — pristine, never touched
+~/dev/labs/foo/               your real repo: pristine, never touched
         │  presented at
         ▼
 ~/.halo/mnt/<repo-id>/        what `halo claude` runs inside

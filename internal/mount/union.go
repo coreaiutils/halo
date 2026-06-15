@@ -139,7 +139,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 	}
 	out.Attr.FromStat(&st)
 	child := &node{root: n.root, rel: rel}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))}), 0
 }
 
 func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
@@ -213,8 +213,8 @@ func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 	mtime, mset := in.GetMTime()
 	if aset || mset {
 		ts := [2]unix.Timespec{
-			{Sec: 0, Nsec: unix.UTIME_OMIT},
-			{Sec: 0, Nsec: unix.UTIME_OMIT},
+			{Sec: 0, Nsec: utimeOmit},
+			{Sec: 0, Nsec: utimeOmit},
 		}
 		if aset {
 			ts[0] = unix.Timespec{Sec: atime.Unix(), Nsec: int64(atime.Nanosecond())}
@@ -277,7 +277,7 @@ func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint3
 	}
 	out.Attr.FromStat(&st)
 	child := &node{root: n.root, rel: rel}
-	inode := n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)})
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))})
 	return inode, fs.NewLoopbackFile(fd), 0, 0
 }
 
@@ -293,7 +293,7 @@ func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.En
 	}
 	out.Attr.FromStat(&st)
 	child := &node{root: n.root, rel: rel}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))}), 0
 }
 
 // Unlink deletes the visible entry without an overlay whiteout. With a managed
@@ -399,5 +399,5 @@ func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.Entry
 	}
 	out.Attr.FromStat(&st)
 	child := &node{root: n.root, rel: rel}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(st.Mode)}), 0
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))}), 0
 }

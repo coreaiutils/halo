@@ -25,12 +25,12 @@ also seeds `<repo>/.git/info/exclude` so `git status` stays clean even if the
 agent runs git inside the mount.
 
 If a managed file exists in *both* the repo and the store, `init` refuses rather
-than clobber either copy — resolve it manually and re-run.
+than clobber either copy: resolve it manually and re-run.
 
 ### `halo edit`
 
 Opens the store (where `CLAUDE.md` and `.claude/` live) in `$EDITOR` (falling
-back to `vi`). This is how you author the context the agent will see — the files
+back to `vi`). This is how you author the context the agent will see; the files
 never touch your repo.
 
 ### `halo claude`
@@ -41,7 +41,7 @@ and `.claude/` as if they were in the repo. Arguments after `halo claude` are
 passed through to `claude` verbatim. On exit (or `SIGINT`/`SIGTERM`), the mount
 is unmounted.
 
-No FUSE engine? Use `halo claude --lite` — see
+No FUSE engine? Use `halo claude --lite`. See
 [The Store & Lite Mode](../how-it-works/store-and-lite-mode.md).
 
 ## Checking state

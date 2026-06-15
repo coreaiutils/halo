@@ -2,19 +2,31 @@
 
 ## Requirements
 
-- **Linux.** halo is Linux-only for now. The repository contains a macFUSE
-  detection path, but the package does not yet build for macOS — treat macOS and
-  Windows as unsupported.
+- **Linux or macOS.** halo builds and runs on both; Windows is unsupported.
 - **A FUSE engine.** For the default (non-`--lite`) mode you need FUSE:
   - Linux: `fuse3` (provides `fusermount3`) or `fuse` (provides `fusermount`).
     Install with e.g. `sudo apt install fuse3`.
+  - macOS: [macFUSE](https://osxfuse.github.io), via `brew install --cask macfuse`.
   - Without a FUSE engine you can still use [`--lite` mode](./store-and-lite-mode.md),
     which uses symlinks instead.
 - **Go** to build from source (the version is pinned in `mise.toml`).
-- **`claude`** on your `PATH` — `halo claude` launches it inside the mount.
+- **`claude`** on your `PATH`. `halo claude` launches it inside the mount.
 
 Run [`halo doctor`](../reference/cli-commands.md#halo-doctor) at any time to
 check the FUSE engine, `claude`, and per-repo health.
+
+## With Homebrew (recommended)
+
+On macOS and Linux you can install halo from the
+[tap](https://github.com/alexrios/homebrew-tap):
+
+```sh
+brew install alexrios/tap/halo
+```
+
+This installs the `halo` binary onto your `PATH`. On macOS you still need
+macFUSE for the default mount mode (see Requirements above); `--lite` mode works
+without it.
 
 ## Build from source
 

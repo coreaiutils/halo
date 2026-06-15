@@ -2,7 +2,7 @@
 
 Keep AI-agent context files (`CLAUDE.md`, `.claude/`) **out of your repository
 entirely** while Claude Code still sees them during development. No clutter in
-`ls`, the IDE file tree, fuzzy finders, `grep`, or `git status` — even mid-session.
+`ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`, even mid-session.
 
 ## The idea: two views, one project
 
@@ -15,7 +15,7 @@ directory. So halo gives you two paths over the same project:
     .claude/...
         │  unioned via in-process FUSE with
         ▼
-~/dev/labs/foo/               your real repo — pristine, never touched
+~/dev/labs/foo/               your real repo (pristine, never touched)
         │  presented at
         ▼
 ~/.halo/mnt/<repo-id>/        what `halo claude` runs inside
@@ -42,6 +42,14 @@ A one-time entry in `<repo>/.git/info/exclude` keeps `git status` clean even if
 the agent runs git inside the mount.
 
 ## Install
+
+With [Homebrew](https://brew.sh) (macOS and Linux):
+
+```sh
+brew install alexrios/tap/halo
+```
+
+Or build from source:
 
 ```sh
 go build -o ~/.local/bin/halo ./cmd/halo
@@ -100,7 +108,7 @@ directory was never modified.
 
 For locked-down machines or CI: halo symlinks the store files into the repo for
 the session and removes them on exit (leftovers from a crash are cleaned on the
-next run). **Weaker guarantee** — the files are visible in the repo *while the
+next run). **Weaker guarantee**: the files are visible in the repo *while the
 session runs*. halo prints a warning when this mode is active.
 
 `halo claude` enters this mode automatically when no FUSE engine is present or
