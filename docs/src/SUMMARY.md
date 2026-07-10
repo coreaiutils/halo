@@ -16,6 +16,7 @@
 
 - [CLI Commands](./reference/cli-commands.md)
 - [Configuration & Paths](./reference/config-and-paths.md)
+- [Skills](./reference/skills.md)
 
 # Internals
 

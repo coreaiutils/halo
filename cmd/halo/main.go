@@ -17,6 +17,7 @@ type CLI struct {
 	Edit   EditCmd   `cmd:"" help:"Open the store (CLAUDE.md/.claude) in $EDITOR."`
 	Status StatusCmd `cmd:"" aliases:"ls" help:"List managed repos and mount state."`
 	Doctor DoctorCmd `cmd:"" help:"Check FUSE engine, claude, and per-repo health."`
+	Skills SkillsCmd `cmd:"" help:"Manage the halo-managed skills library and per-repo skill selection."`
 	Serve  ServeCmd  `cmd:"" name:"__serve" hidden:"" help:"Internal: blocking server for a detached mount."`
 }
 

@@ -1,0 +1,168 @@
+package skills
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// skipDirs are pruned from the repo walk: they're either huge, foreign, or
+// (for .git) never relevant to stack detection.
+var skipDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	"vendor":       true,
+}
+
+// maxContainsRead caps how much of a matched file Select reads when
+// evaluating a Contains check, so a huge or binary file can't stall
+// selection.
+const maxContainsRead = 1 << 20 // 1MB
+
+// Select walks repoDir once and evaluates every rule against it, returning
+// the deduplicated union of all Skills from rules that fire, in first-seen
+// order.
+//
+// A rule's Match containing no "/" is checked against the basename of every
+// file in the tree, at any depth (e.g. "go.mod", "*.sql"). A Match
+// containing "/" is checked with filepath.Match against the file's path
+// relative to repoDir (single-level globs only; filepath.Match has no "**").
+// If Contains is set, a match is only counted when the file's content (up to
+// maxContainsRead bytes) holds that substring. A malformed Match pattern is
+// an error, not a silent non-match.
+func Select(repoDir string, rules []Rule) ([]string, error) {
+	fired, err := evaluate(repoDir, rules)
+	if err != nil {
+		return nil, err
+	}
+	var selected []string
+	seen := map[string]bool{}
+	for i, r := range rules {
+		if !fired[i] {
+			continue
+		}
+		for _, name := range r.Skills {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			selected = append(selected, name)
+		}
+	}
+	return selected, nil
+}
+
+// Explain reports which rules fired against repoDir, in rule order — unlike
+// Select, it doesn't collapse them into a flat skill list, so a caller (e.g.
+// `halo skills list`) can show which pattern is responsible for each
+// selected skill.
+func Explain(repoDir string, rules []Rule) ([]Rule, error) {
+	fired, err := evaluate(repoDir, rules)
+	if err != nil {
+		return nil, err
+	}
+	var out []Rule
+	for i, r := range rules {
+		if fired[i] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// evaluate walks repoDir once and reports, per rule (by index), whether it
+// fired. Every Match pattern is validated before the walk starts, so a
+// typoed glob surfaces as an error immediately rather than silently
+// selecting nothing.
+func evaluate(repoDir string, rules []Rule) ([]bool, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	for _, r := range rules {
+		if _, err := filepath.Match(r.Match, ""); err != nil {
+			return nil, fmt.Errorf("rule %q: invalid match pattern: %w", r.Match, err)
+		}
+	}
+
+	fired := make([]bool, len(rules))
+	err := filepath.WalkDir(repoDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != repoDir && skipDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(repoDir, path)
+		if err != nil {
+			return nil
+		}
+		for i, r := range rules {
+			if fired[i] || !matchesRule(r.Match, rel) {
+				continue
+			}
+			if r.Contains != "" {
+				ok, err := fileContains(path, r.Contains)
+				if err != nil || !ok {
+					continue
+				}
+			}
+			fired[i] = true
+		}
+		if allFired(fired) {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return fired, nil
+}
+
+func allFired(fired []bool) bool {
+	for _, f := range fired {
+		if !f {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesRule reports whether rel (a repo-relative file path) matches
+// pattern, per the rules documented on Select.
+func matchesRule(pattern, rel string) bool {
+	if strings.Contains(pattern, "/") {
+		ok, err := filepath.Match(pattern, rel)
+		return err == nil && ok
+	}
+	ok, err := filepath.Match(pattern, filepath.Base(rel))
+	return err == nil && ok
+}
+
+// fileContains reports whether the regular file at path holds substr within
+// its first maxContainsRead bytes.
+func fileContains(path, substr string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	if !fi.Mode().IsRegular() {
+		return false, nil
+	}
+	buf := make([]byte, min(fi.Size(), int64(maxContainsRead)))
+	if _, err := io.ReadFull(f, buf); err != nil && err != io.ErrUnexpectedEOF {
+		return false, err
+	}
+	return strings.Contains(string(buf), substr), nil
+}

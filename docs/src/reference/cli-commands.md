@@ -13,6 +13,7 @@ top-level, or the working directory if it is not a git repo).
 | [`edit`](#halo-edit) | | Open the store (`CLAUDE.md`/`.claude`) in `$EDITOR`. |
 | [`status`](#halo-status) | `ls` | List managed repos and mount state. |
 | [`doctor`](#halo-doctor) | | Check FUSE engine, `claude`, and per-repo health. |
+| [`skills`](./skills.md) | | Manage the skills library, global set, and per-repo selection. |
 
 ---
 
@@ -72,3 +73,9 @@ Diagnostics:
   still works either way),
 - whether `claude` is on your `PATH`,
 - per registered repo: whether the store exists and whether it is mounted.
+
+## `halo skills`
+
+Manages the halo-managed skills library. See [Skills](./skills.md) for the
+full model and `skills-rules.json` format. Subcommands: `migrate`,
+`global add`/`global remove`, `list`.

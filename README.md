@@ -103,6 +103,7 @@ directory was never modified.
 | `halo edit` | open the store in `$EDITOR` |
 | `halo status` | list managed repos and mount state |
 | `halo doctor` | check FUSE engine, claude, per-repo health |
+| `halo skills ...` | manage a shared skills library and project a curated subset into each repo ([docs](docs/src/reference/skills.md)) |
 
 ## `--lite` mode (no FUSE)
 

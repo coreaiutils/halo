@@ -18,6 +18,9 @@ HALO_HOME=/tmp/halo-test halo status
     store/<id>/          per-repo AI context (CLAUDE.md, .claude/)
     mnt/<id>/            per-repo mountpoint
     log/<id>.log         logs from a detached `halo mount`
+    skills-library/      migrated skill directories (see Skills reference)
+    skills-global.json   skill names symlinked into ~/.claude/skills
+    skills-rules.json    repo-signal -> skill-name rules for per-repo selection
 ```
 
 ### `registry.json`
