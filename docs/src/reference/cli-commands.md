@@ -72,10 +72,12 @@ Diagnostics:
 - whether a usable FUSE engine is present (with install hints if not; `--lite`
   still works either way),
 - whether `claude` is on your `PATH`,
-- per registered repo: whether the store exists and whether it is mounted.
+- per registered repo: whether the store exists and whether it is mounted,
+- the skills library: any global-set or `skills-rules.json` entry that names
+  a skill missing from the library (see [Skills](./skills.md)).
 
 ## `halo skills`
 
 Manages the halo-managed skills library. See [Skills](./skills.md) for the
 full model and `skills-rules.json` format. Subcommands: `migrate`,
-`global add`/`global remove`, `list`.
+`global add`/`global remove`, `list`, `remove`.

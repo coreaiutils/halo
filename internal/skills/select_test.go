@@ -122,6 +122,35 @@ func TestSelect(t *testing.T) {
 			t.Fatal("Select should error on a malformed glob pattern")
 		}
 	})
+
+	t.Run("a leading ** matches at any depth, including the root", func(t *testing.T) {
+		repo := t.TempDir()
+		writeFile(t, filepath.Join(repo, "schema.sql"), "select 1")
+		writeFile(t, filepath.Join(repo, "db", "migrations", "init.sql"), "select 1")
+		rules := []Rule{{Match: "**/*.sql", Skills: []string{"postgres"}}}
+		got, err := Select(repo, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != "postgres" {
+			t.Fatalf("Select = %v, want [postgres]", got)
+		}
+	})
+
+	t.Run("a mid-pattern ** matches zero or more segments between anchors", func(t *testing.T) {
+		repo := t.TempDir()
+		writeFile(t, filepath.Join(repo, "db", "seed.sql"), "select 1")
+		writeFile(t, filepath.Join(repo, "db", "migrations", "0001", "up.sql"), "select 1")
+		writeFile(t, filepath.Join(repo, "other", "seed.sql"), "select 1")
+		rules := []Rule{{Match: "db/**/*.sql", Skills: []string{"postgres"}}}
+		got, err := Select(repo, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != "postgres" {
+			t.Fatalf("Select = %v, want [postgres] (matches under db/, not other/)", got)
+		}
+	})
 }
 
 func TestExplain(t *testing.T) {

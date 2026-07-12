@@ -102,7 +102,7 @@ directory was never modified.
 | `halo mount` / `halo umount` | leave a mount running / tear it down |
 | `halo edit` | open the store in `$EDITOR` |
 | `halo status` | list managed repos and mount state |
-| `halo doctor` | check FUSE engine, claude, per-repo health |
+| `halo doctor` | check FUSE engine, claude, per-repo health, skills-library integrity |
 | `halo skills ...` | manage a shared skills library and project a curated subset into each repo ([docs](docs/src/reference/skills.md)) |
 
 ## `--lite` mode (no FUSE)

@@ -58,6 +58,27 @@ Prints three sections: the full library, the current global set, and — if
 run inside a repo already registered with `halo init` — what the rules file
 currently selects for that repo.
 
+## `halo skills remove`
+
+Deletes skills from the library entirely — distinct from `skills global
+remove`, which only stops symlinking a skill into `~/.claude/skills` while
+leaving its content in the library.
+
+```sh
+halo skills remove de-slop
+halo skills remove de-slop --force   # also drop it from the global set first
+```
+
+Refuses to remove a skill that's still in the global set unless `--force` is
+passed; with `--force`, it's unlinked from the global set (and
+`~/.claude/skills` re-reconciled) before its content is deleted, so no
+symlink is left dangling. If a `skills-rules.json` rule still names a removed
+skill, the command prints a warning — it edits neither the rules file nor any
+repo's project-tier selection, since the next `halo claude` for a repo whose
+rules still reference the name would otherwise silently fail to select it.
+[`halo doctor`](./cli-commands.md#halo-doctor) also flags this ongoing
+mismatch if you don't catch the warning at removal time.
+
 ## `skills-rules.json`
 
 Lives at `~/.halo/skills-rules.json` (respects `HALO_HOME`). If this file has
@@ -82,9 +103,10 @@ Each rule:
 
 - `match` — a glob. A pattern with no `/` is checked against the **basename**
   of every file in the repo tree, at any depth (`.git`, `node_modules`, and
-  `vendor` are skipped). A pattern containing `/` is matched against the path
-  relative to the repo root with `filepath.Match` (single-level globs only —
-  no `**`).
+  `vendor` are skipped). A pattern containing `/` is matched segment by
+  segment against the path relative to the repo root; a segment that is
+  exactly `**` matches zero or more whole path segments, so `**/*.sql` fires
+  at any depth and `db/**/*.sql` fires anywhere under `db/`.
 - `contains` (optional) — if set, the rule only fires when a matched file's
   content holds this substring (read up to 1MB). This is how a
   Postgres-in-docker-compose signal works without parsing YAML.

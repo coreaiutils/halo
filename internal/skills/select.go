@@ -28,9 +28,11 @@ const maxContainsRead = 1 << 20 // 1MB
 //
 // A rule's Match containing no "/" is checked against the basename of every
 // file in the tree, at any depth (e.g. "go.mod", "*.sql"). A Match
-// containing "/" is checked with filepath.Match against the file's path
-// relative to repoDir (single-level globs only; filepath.Match has no "**").
-// If Contains is set, a match is only counted when the file's content (up to
+// containing "/" is matched segment by segment against the file's path
+// relative to repoDir, with filepath.Match applied within each segment; a
+// segment that is exactly "**" additionally matches zero or more whole path
+// segments (e.g. "sub/**/*.sql" matches at any depth under sub/). If Contains
+// is set, a match is only counted when the file's content (up to
 // maxContainsRead bytes) holds that substring. A malformed Match pattern is
 // an error, not a silent non-match.
 func Select(repoDir string, rules []Rule) ([]string, error) {
@@ -137,12 +139,35 @@ func allFired(fired []bool) bool {
 // matchesRule reports whether rel (a repo-relative file path) matches
 // pattern, per the rules documented on Select.
 func matchesRule(pattern, rel string) bool {
-	if strings.Contains(pattern, "/") {
-		ok, err := filepath.Match(pattern, rel)
+	if !strings.Contains(pattern, "/") {
+		ok, err := filepath.Match(pattern, filepath.Base(rel))
 		return err == nil && ok
 	}
-	ok, err := filepath.Match(pattern, filepath.Base(rel))
-	return err == nil && ok
+	return matchSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+}
+
+// matchSegments matches a "/"-split pattern against a "/"-split relative
+// path, segment by segment, with filepath.Match applied within each segment
+// (so "*" never crosses a "/", same as filepath.Match's own semantics when
+// given the whole path in one call). A segment that is exactly "**"
+// additionally matches zero or more whole path segments, giving rules a way
+// to anchor a pattern at an arbitrary depth that filepath.Match alone can't
+// express.
+func matchSegments(pattern, path []string) bool {
+	if len(pattern) == 0 {
+		return len(path) == 0
+	}
+	if pattern[0] == "**" {
+		if matchSegments(pattern[1:], path) {
+			return true
+		}
+		return len(path) > 0 && matchSegments(pattern, path[1:])
+	}
+	if len(path) == 0 {
+		return false
+	}
+	ok, err := filepath.Match(pattern[0], path[0])
+	return err == nil && ok && matchSegments(pattern[1:], path[1:])
 }
 
 // fileContains reports whether the regular file at path holds substr within

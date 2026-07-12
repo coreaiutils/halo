@@ -19,6 +19,7 @@ type SkillsCmd struct {
 	Migrate SkillsMigrateCmd `cmd:"" help:"Move ~/.claude/skills into the halo-managed skills library."`
 	Global  SkillsGlobalCmd  `cmd:"" help:"Manage which library skills stay symlinked into ~/.claude/skills."`
 	List    SkillsListCmd    `cmd:"" help:"List the skills library, global set, and (inside a repo) what's selected."`
+	Remove  SkillsRemoveCmd  `cmd:"" help:"Delete skills from the library entirely."`
 }
 
 type SkillsGlobalCmd struct {
@@ -134,6 +135,76 @@ func (c *SkillsGlobalRemoveCmd) Run() error {
 	return updateGlobal(func(current []string, _ string) ([]string, error) {
 		return removeNames(current, c.Names), nil
 	})
+}
+
+// SkillsRemoveCmd deletes skills from the library entirely — distinct from
+// `skills global remove`, which only stops symlinking a skill into
+// ~/.claude/skills while leaving its content in the library.
+type SkillsRemoveCmd struct {
+	Names []string `arg:"" help:"Skill names to delete from the library."`
+	Force bool     `help:"Also remove from the global set if present there, instead of refusing."`
+}
+
+func (c *SkillsRemoveCmd) Run() error {
+	home, err := registry.Home()
+	if err != nil {
+		return err
+	}
+	lib := libraryDir(home)
+	gp := globalPath(home)
+
+	global, err := skills.LoadGlobal(gp)
+	if err != nil {
+		return err
+	}
+	var inGlobal []string
+	for _, name := range c.Names {
+		if slices.Contains(global, name) {
+			inGlobal = append(inGlobal, name)
+		}
+	}
+	if len(inGlobal) > 0 && !c.Force {
+		return fmt.Errorf("%s in the global set; run `halo skills global remove` first or pass --force", strings.Join(inGlobal, ", "))
+	}
+
+	// Unlink from the global set before deleting the library content, so
+	// Reconcile removes the symlink cleanly instead of leaving it dangling.
+	if len(inGlobal) > 0 {
+		next := removeNames(global, inGlobal)
+		if err := skills.SaveGlobal(gp, next); err != nil {
+			return err
+		}
+		dir, err := claudeSkillsDir()
+		if err != nil {
+			return err
+		}
+		// Reconcile unlinks the just-removed names' symlinks regardless of
+		// whether some other, unrelated global-set entry also fails to
+		// resolve (e.g. a pre-existing dangling name `halo doctor` would
+		// already flag) — that's not a reason to abort before the library
+		// content itself is deleted below, so it's a warning, not a
+		// returned error.
+		if err := skills.Reconcile(dir, lib, next); err != nil {
+			fmt.Fprintf(os.Stderr, "halo: skills: %v\n", err)
+		}
+	}
+
+	if err := skills.Remove(lib, c.Names); err != nil {
+		return err
+	}
+
+	rules, err := skills.LoadRules(rulesPath(home))
+	if err != nil {
+		return err
+	}
+	for _, name := range c.Names {
+		if refs := skills.ReferencingRules(rules, name); len(refs) > 0 {
+			fmt.Printf("warning: %q is still referenced by %d rule(s) in skills-rules.json; edit it to avoid a dangling selection\n", name, len(refs))
+		}
+	}
+
+	fmt.Printf("removed %s from the library\n", strings.Join(c.Names, ", "))
+	return nil
 }
 
 // updateGlobal loads the global set, applies mutate, saves it, and
