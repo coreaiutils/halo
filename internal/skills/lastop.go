@@ -10,7 +10,8 @@ import (
 )
 
 // Op identifies which mutating skills command produced a LastOp record, so
-// `halo skills undo` knows how to reverse it.
+// each verb's scoped `undo` child (e.g. `halo skills migrate undo`) knows
+// whether this record is actually its own to reverse.
 type Op string
 
 const (
@@ -21,7 +22,10 @@ const (
 )
 
 // LastOp records the single most recent mutating skills operation, enough
-// to reverse it. `halo skills undo` supports only one step back: every
+// to reverse it. There is one shared record, not one per verb: each scoped
+// `undo` command (`halo skills migrate undo`, `global add undo`, `global
+// remove undo`, `remove undo`) only acts if this record's Op matches its
+// own, and refuses otherwise. Undo supports only one step back: every
 // mutating command overwrites this record on success, and undo deletes it
 // after reversing, so a second undo has nothing left to do.
 type LastOp struct {

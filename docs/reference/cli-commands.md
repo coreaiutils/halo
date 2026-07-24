@@ -88,4 +88,5 @@ Reports:
 ## `halo skills`
 
 See [Skills](./skills.md). Subcommands are `migrate`, `global add`,
-`global remove`, `list`, `remove`, and `undo`.
+`global remove`, `list`, and `remove`. Every mutating one of those (all but
+`list`) also has its own scoped `undo` child, e.g. `halo skills migrate undo`.

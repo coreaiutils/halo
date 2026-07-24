@@ -8,7 +8,8 @@ import (
 )
 
 // trashDir is the hidden holding area inside a library used by Trash and
-// Restore to make `halo skills remove` reversible via `halo skills undo`.
+// Restore to make `halo skills remove` reversible via `halo skills remove
+// undo`.
 func trashDir(libraryDir string) string { return filepath.Join(libraryDir, ".trash") }
 
 // Trash moves each named skill directory from libraryDir into a hidden
