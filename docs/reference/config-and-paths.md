@@ -3,8 +3,6 @@ title: Configuration & Paths
 description: HALO_HOME, multi-agent state, and the registry format.
 ---
 
-# Configuration & Paths
-
 ## Halo home
 
 State lives under `~/.halo`, overridden by `HALO_HOME`:

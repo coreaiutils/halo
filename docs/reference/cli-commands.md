@@ -3,8 +3,6 @@ title: CLI Commands
 description: Every halo command, in full.
 ---
 
-# CLI Commands
-
 Every command operates on the repo containing the current directory, resolved
 to its Git top-level or to the directory itself outside Git.
 

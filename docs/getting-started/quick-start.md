@@ -3,8 +3,6 @@ title: Quick Start
 description: Register a repo and launch Claude Code or Codex through halo.
 ---
 
-# Quick Start
-
 Enable one agent or both:
 
 ```sh

@@ -3,8 +3,6 @@ title: Skills
 description: A shared skill library with separate Claude, Codex, and Kimi selections.
 ---
 
-# Skills
-
 Halo keeps skill content in one library while maintaining independent global
 and project selections for Claude Code, Codex, and Kimi. Codex paths follow the
 official [filesystem skills convention](https://learn.chatgpt.com/docs/build-skills);

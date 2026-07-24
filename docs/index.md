@@ -3,8 +3,6 @@ title: Introduction
 description: halo keeps AI-agent context files out of your repo while agents still see them.
 ---
 
-# Introduction
-
 `halo` keeps AI-agent context files (`CLAUDE.md`, `.claude/`, root `AGENTS.md`,
 `.agents/`, and `.kimi/`) **out of your repository entirely**, while Claude
 Code, Codex, and Kimi still see them during development. They never appear in

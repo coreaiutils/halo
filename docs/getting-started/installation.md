@@ -3,8 +3,6 @@ title: Installation
 description: Install halo and its FUSE dependency.
 ---
 
-# Installation
-
 ## Requirements
 
 - **Linux or macOS.** halo builds and runs on both; Windows is unsupported.
@@ -40,9 +38,10 @@ without it.
 go build -o ~/.local/bin/halo ./cmd/halo
 ```
 
-## With mise (recommended)
+## Developing halo (with mise)
 
-[mise](https://mise.jdx.dev) pins the Go toolchain and wraps the common tasks:
+Not an install method: [mise](https://mise.jdx.dev) is only for working on
+halo itself. It pins the Go toolchain and wraps the common dev tasks:
 
 ```sh
 mise install        # install the pinned Go version (and tools)

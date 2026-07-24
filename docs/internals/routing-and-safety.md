@@ -3,8 +3,6 @@ title: Routing, Resolution & Safety
 description: The union filesystem's routing rules and safety guarantees.
 ---
 
-# Routing, Resolution & Safety
-
 This page documents the rules the union filesystem follows, and the guarantees
 that keep your repo and store from being corrupted. It is the reference for
 anyone modifying the mount.

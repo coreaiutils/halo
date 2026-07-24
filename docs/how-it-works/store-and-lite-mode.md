@@ -3,8 +3,6 @@ title: The Store & Lite Mode
 description: Multi-agent store layout and the no-FUSE fallback.
 ---
 
-# The Store & Lite Mode
-
 ## The store
 
 Each registered repo has one source-of-truth directory under `~/.halo`:

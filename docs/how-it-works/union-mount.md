@@ -3,8 +3,6 @@ title: The Union Mount
 description: How halo presents a single directory that unions the repo and the store.
 ---
 
-# The Union Mount
-
 halo presents a single directory that is the **union** of two backing branches:
 
 - **repo**: your real repository, read/write passthrough.

@@ -68,16 +68,19 @@ Or build from source:
 go build -o ~/.local/bin/halo ./cmd/halo
 ```
 
-Or, with [mise](https://mise.jdx.dev) (pins the Go toolchain and wraps the build):
+Requires a FUSE engine: `fuse3` on Linux, macFUSE on macOS. Without one, use
+`--lite` (see below).
+
+## Developing halo
+
+Not an install method for users — [mise](https://mise.jdx.dev) is only for
+working on halo itself. It pins the Go toolchain and wraps the dev tasks:
 
 ```sh
 mise install        # install the pinned Go version
 mise run install    # build + install to ~/.local/bin/halo
 mise tasks          # list all tasks (build, test, vet, fmt, check, ...)
 ```
-
-Requires a FUSE engine: `fuse3` on Linux, macFUSE on macOS. Without one, use
-`--lite` (see below).
 
 ## Documentation
 
