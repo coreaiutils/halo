@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // Preflight validates that every skill directory in src can move into dst
@@ -71,7 +72,9 @@ func MoveNames(src, dst string, names []string) ([]string, error) {
 }
 
 // ListSkills lists the skill directory names under dir, sorted. A missing
-// dir is not an error — it just has no skills yet.
+// dir is not an error — it just has no skills yet. Dot-prefixed entries
+// (e.g. the library's ".trash" used by Trash/Restore) are never skills and
+// are excluded.
 func ListSkills(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
@@ -82,7 +85,7 @@ func ListSkills(dir string) ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 			names = append(names, e.Name())
 		}
 	}

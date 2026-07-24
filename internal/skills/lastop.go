@@ -1,0 +1,116 @@
+package skills
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Op identifies which mutating skills command produced a LastOp record, so
+// `halo skills undo` knows how to reverse it.
+type Op string
+
+const (
+	OpMigrate      Op = "migrate"
+	OpGlobalAdd    Op = "global-add"
+	OpGlobalRemove Op = "global-remove"
+	OpRemove       Op = "remove"
+)
+
+// LastOp records the single most recent mutating skills operation, enough
+// to reverse it. `halo skills undo` supports only one step back: every
+// mutating command overwrites this record on success, and undo deletes it
+// after reversing, so a second undo has nothing left to do.
+type LastOp struct {
+	Op Op `json:"op"`
+	// Names is the set actually affected by the operation (a diff against
+	// prior state where relevant, not necessarily the raw command args).
+	Names []string `json:"names"`
+	// WasGlobal is set only for OpRemove: the subset of Names that were
+	// symlinked into the global set before being trashed, so undo can
+	// restore those symlinks too.
+	WasGlobal []string `json:"wasGlobal,omitempty"`
+}
+
+// LoadLastOp reads the last-operation record at path. A missing file means
+// there is nothing to undo, not an error: it returns a nil record.
+func LoadLastOp(path string) (*LastOp, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var op LastOp
+	if err := json.Unmarshal(data, &op); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return &op, nil
+}
+
+// SaveLastOp writes op to path atomically (temp file + rename), overwriting
+// whatever was recorded before: only the single most recent operation is
+// ever undoable.
+func SaveLastOp(path string, op LastOp) error {
+	data, err := json.MarshalIndent(op, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "skills-lastop-*.json.tmp")
+	if err != nil {
+		return err
+	}
+	cleanup := func() { _ = os.Remove(tmp.Name()) }
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+// ClearLastOp deletes the last-operation record at path, so a subsequent
+// undo reports nothing to do. A missing file is not an error.
+func ClearLastOp(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Diff returns the elements of next not present in current, preserving
+// next's order — used to record only the names an operation actually
+// changed (e.g. `global add` on names already global adds nothing new).
+func Diff(current, next []string) []string {
+	seen := make(map[string]bool, len(current))
+	for _, n := range current {
+		seen[n] = true
+	}
+	var out []string
+	for _, n := range next {
+		if !seen[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}

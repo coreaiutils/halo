@@ -80,4 +80,4 @@ Diagnostics:
 
 Manages the halo-managed skills library. See [Skills](./skills.md) for the
 full model and `skills-rules.json` format. Subcommands: `migrate`,
-`global add`/`global remove`, `list`, `remove`.
+`global add`/`global remove`, `list`, `remove`, `undo`.

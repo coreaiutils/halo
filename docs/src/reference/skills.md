@@ -71,13 +71,33 @@ halo skills remove de-slop --force   # also drop it from the global set first
 
 Refuses to remove a skill that's still in the global set unless `--force` is
 passed; with `--force`, it's unlinked from the global set (and
-`~/.claude/skills` re-reconciled) before its content is deleted, so no
+`~/.claude/skills` re-reconciled) before its content is trashed, so no
 symlink is left dangling. If a `skills-rules.json` rule still names a removed
 skill, the command prints a warning — it edits neither the rules file nor any
 repo's project-tier selection, since the next `halo claude` for a repo whose
 rules still reference the name would otherwise silently fail to select it.
 [`halo doctor`](./cli-commands.md#halo-doctor) also flags this ongoing
 mismatch if you don't catch the warning at removal time.
+
+Content isn't deleted outright — it moves into a hidden `.trash` directory
+inside the library, so `halo skills undo` (below) can bring it back.
+
+## `halo skills undo`
+
+Reverses the single most recent `migrate`, `global add`, `global remove`, or
+`remove`. There's no multi-step history: every mutating command overwrites
+the undo record on success, so `undo` only ever goes back one step, and
+running it twice in a row does nothing the second time ("nothing to undo").
+
+```sh
+halo skills undo
+```
+
+This matters because `halo skills migrate` always operates on the real
+`~/.claude/skills` — that path is intentionally independent of `HALO_HOME`,
+so pointing `HALO_HOME` at a scratch directory to test safely does **not**
+sandbox `migrate`. `undo` is the safety net for that case: nothing `halo
+skills` does is a one-way door.
 
 ## `skills-rules.json`
 
