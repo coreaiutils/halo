@@ -1,9 +1,14 @@
+---
+title: Introduction
+description: halo keeps AI-agent context files out of your repo while agents still see them.
+---
+
 # Introduction
 
-`halo` keeps AI-agent context files (`CLAUDE.md` and `.claude/`) **out of your
-repository entirely**, while Claude Code still sees them during development. They
-never appear in `ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`,
-not even mid-session.
+`halo` keeps AI-agent context files (`CLAUDE.md`, `.claude/`, root `AGENTS.md`,
+and `.agents/`) **out of your repository entirely**, while Claude Code and
+Codex still see them during development. They never appear in `ls`, the IDE
+file tree, fuzzy finders, `grep`, or `git status`, not even mid-session.
 
 Status: Linux and macOS are supported (macOS needs macFUSE for the default mount
 mode; `--lite` needs neither). Windows is out of scope. See
@@ -24,21 +29,25 @@ halo gives you two paths over the same project:
 ~/.halo/store/<repo-id>/      AI context lives here (the source of truth)
     CLAUDE.md
     .claude/...
+    AGENTS.md
+    .agents/...
         │  unioned via in-process FUSE with
         ▼
 ~/dev/labs/foo/               your real repo: pristine, never touched
         │  presented at
         ▼
-~/.halo/mnt/<repo-id>/        what `halo claude` runs inside
+~/.halo/mnt/<repo-id>/        what `halo claude` / `halo codex` runs inside
     src/ ...      → real repo (read/write passthrough)
     CLAUDE.md     → store
     .claude/      → store
+    AGENTS.md      → store
+    .agents/       → store
 ```
 
 You, your editor, and `git` use the **real repo** and never see the AI files.
-Claude runs against the **mount**, where they transparently exist. When the
-session ends, the mount is torn down and your repo directory is exactly as it
-was.
+The selected agent runs against the **mount**, where the enabled agents'
+context transparently exists. When the session ends, the mount is torn down
+and your repo directory is exactly as it was.
 
 ## How it fits together
 

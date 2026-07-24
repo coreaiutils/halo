@@ -1,3 +1,8 @@
+---
+title: Installation
+description: Install halo and its FUSE dependency.
+---
+
 # Installation
 
 ## Requirements
@@ -7,13 +12,13 @@
   - Linux: `fuse3` (provides `fusermount3`) or `fuse` (provides `fusermount`).
     Install with e.g. `sudo apt install fuse3`.
   - macOS: [macFUSE](https://osxfuse.github.io), via `brew install --cask macfuse`.
-  - Without a FUSE engine you can still use [`--lite` mode](./store-and-lite-mode.md),
+  - Without a FUSE engine you can still use [`--lite` mode](../how-it-works/store-and-lite-mode.md),
     which uses symlinks instead.
 - **Go** to build from source (the version is pinned in `mise.toml`).
-- **`claude`** on your `PATH`. `halo claude` launches it inside the mount.
+- **The agent CLI you use** on your `PATH`: `claude`, `codex`, or both.
 
 Run [`halo doctor`](../reference/cli-commands.md#halo-doctor) at any time to
-check the FUSE engine, `claude`, and per-repo health.
+check the FUSE engine, both agent executables, and per-repo health.
 
 ## With Homebrew (recommended)
 
@@ -53,6 +58,6 @@ The default build output for `mise run install` is `~/.local/bin/halo`
 halo doctor
 ```
 
-This reports whether a FUSE engine is available, whether `claude` is on your
-`PATH`, and the health of any repos you have already registered. If FUSE is not
+This reports whether a FUSE engine is available, whether `claude` and `codex`
+are on your `PATH`, and the health of registered repos. If FUSE is not
 available, halo will tell you `--lite` still works.
