@@ -9,6 +9,11 @@ environment variable (useful for tests and isolated setups):
 HALO_HOME=/tmp/halo-test halo status
 ```
 
+One exception: `halo skills migrate` always moves the real
+`~/.claude/skills` (Claude Code's directory, not halo's), regardless of
+`HALO_HOME` — see [Skills](./skills.md#halo-skills-undo) for why, and for
+`halo skills undo` as the safety net.
+
 ## Layout
 
 ```
@@ -18,9 +23,11 @@ HALO_HOME=/tmp/halo-test halo status
     store/<id>/          per-repo AI context (CLAUDE.md, .claude/)
     mnt/<id>/            per-repo mountpoint
     log/<id>.log         logs from a detached `halo mount`
-    skills-library/      migrated skill directories (see Skills reference)
-    skills-global.json   skill names symlinked into ~/.claude/skills
-    skills-rules.json    repo-signal -> skill-name rules for per-repo selection
+    skills-library/          migrated skill directories (see Skills reference)
+    skills-library/.trash/   soft-deleted skills, pending `halo skills undo`
+    skills-global.json       skill names symlinked into ~/.claude/skills
+    skills-rules.json        repo-signal -> skill-name rules for per-repo selection
+    skills-lastop.json       the one mutating skills command `halo skills undo` can reverse
 ```
 
 ### `registry.json`
