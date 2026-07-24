@@ -10,9 +10,10 @@ to its Git top-level or to the directory itself outside Git.
 
 | Command | Purpose |
 |---|---|
-| `halo init` | Register the repo and enable Claude, Codex, or both. |
+| `halo init` | Register the repo and enable Claude, Codex, Kimi, or all. |
 | `halo claude` | Mount and launch `claude`. |
 | `halo codex` | Mount and launch `codex`. |
+| `halo kimi` | Mount and launch `kimi`. |
 | `halo mount` / `halo umount` | Start or stop a detached shared mount. |
 | `halo edit` | Open the repo's context store. |
 | `halo status` | Show mount state, enabled agents, and store paths. |
@@ -24,11 +25,12 @@ to its Git top-level or to the directory itself outside Git.
 ```sh
 halo init                         # defaults to Claude
 halo init --agent codex
+halo init --agent kimi
 halo init --agent all
 ```
 
-`--agent` accepts `claude`, `codex`, or `all`. Existing selected-agent paths
-are moved into the store after an all-or-nothing preflight; native starter
+`--agent` accepts `claude`, `codex`, `kimi`, or `all`. Existing selected-agent
+paths are moved into the store after an all-or-nothing preflight; native starter
 guidance is created independently when needed. Re-running with another agent
 adds it to the registry. Existing registry entries without an `agents` field
 remain Claude-only.
@@ -36,15 +38,17 @@ remain Claude-only.
 Halo refuses a collision between repo and store, a managed repo symlink, or an
 agent-set change while the repo is mounted.
 
-## `halo claude` and `halo codex`
+## `halo claude`, `halo codex`, and `halo kimi`
 
-Both commands use the same lifecycle and forward arguments verbatim:
+All three commands use the same lifecycle and forward arguments verbatim:
 
 ```sh
 halo claude
 halo claude -- --resume
 halo codex
 halo codex -- --full-auto
+halo kimi
+halo kimi -- --agent okabe
 ```
 
 | Flag | Meaning |
@@ -77,9 +81,9 @@ Alias: `halo ls`.
 Reports:
 
 - FUSE availability;
-- whether `claude` and `codex` are on `PATH`;
+- whether `claude`, `codex`, and `kimi` are on `PATH`;
 - enabled agents, store health, and mount state per repo;
-- missing library skills referenced by either agent's global set or rules.
+- missing library skills referenced by any agent's global set or rules.
 
 ## `halo skills`
 

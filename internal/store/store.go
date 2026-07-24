@@ -1,5 +1,4 @@
-// Package store manages a repo's AI-context store: the directory under ~/.halo
-// that physically holds CLAUDE.md and .claude/ so they never live in the repo.
+// Package store manages a repo's AI-context store under ~/.halo.
 package store
 
 import (
@@ -9,28 +8,18 @@ import (
 	"strings"
 )
 
-// Managed is the set of top-level entries halo overlays into a repo. These are
-// the only paths that resolve to the store; everything else is the real repo.
-var Managed = []string{"CLAUDE.md", ".claude"}
-
-const scaffold = `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
-# Project context
-
-Write repo-specific guidance for Claude here.
-`
-
-// Scaffold ensures the store directory exists and creates a starter CLAUDE.md if
-// the store has no managed files yet. Returns true if it created the starter.
-func Scaffold(storeDir string) (created bool, err error) {
+// Scaffold ensures the store exists and creates scaffoldName when none of this
+// agent's managed entries exists. It never overwrites an existing entry.
+func Scaffold(storeDir string, managed []string, scaffoldName, contents string) (created bool, err error) {
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
 		return false, err
 	}
-	for _, name := range Managed {
+	for _, name := range managed {
 		if _, err := os.Lstat(filepath.Join(storeDir, name)); err == nil {
 			return false, nil // store already populated; leave it alone
 		}
 	}
-	if err := os.WriteFile(filepath.Join(storeDir, "CLAUDE.md"), []byte(scaffold), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(storeDir, scaffoldName), []byte(contents), 0o644); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -39,11 +28,11 @@ func Scaffold(storeDir string) (created bool, err error) {
 // MoveIn relocates any managed files that already exist in the repo into the
 // store, leaving the repo tree clean. It refuses to clobber an existing store
 // entry. Returns the list of paths it moved.
-func MoveIn(repoDir, storeDir string) ([]string, error) {
+func MoveIn(repoDir, storeDir string, managed []string) ([]string, error) {
 	// PASS 1 (preflight): validate every managed entry before touching anything,
 	// so a refusal on a later name can't leave an earlier name half-moved.
 	var toMove []string
-	for _, name := range Managed {
+	for _, name := range managed {
 		src := filepath.Join(repoDir, name)
 		fi, err := os.Lstat(src) // Lstat: do not follow links, we inspect the link itself
 		if err != nil {
@@ -85,7 +74,7 @@ func MoveIn(repoDir, storeDir string) ([]string, error) {
 // SeedExclude appends the managed names to <repo>/.git/info/exclude (idempotent)
 // so the union view stays git-clean if the agent runs git inside the mount. A
 // no-op when the repo is not a git working tree.
-func SeedExclude(repoDir string) error {
+func SeedExclude(repoDir string, managed []string) error {
 	infoDir := filepath.Join(repoDir, ".git", "info")
 	if fi, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil || !fi.IsDir() {
 		return nil // not a standard git repo; nothing to seed
@@ -101,7 +90,7 @@ func SeedExclude(repoDir string) error {
 		}
 	}
 	var add []string
-	for _, name := range Managed {
+	for _, name := range managed {
 		if !existing[name] {
 			add = append(add, name)
 		}

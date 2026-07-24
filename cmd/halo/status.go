@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/alexrios/halo/internal/agents"
 	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/registry"
 )
@@ -25,7 +27,11 @@ func (StatusCmd) Run() error {
 		if mount.Mounted(e.Mount) {
 			state = "mounted"
 		}
-		fmt.Printf("%-8s %s\n         store: %s\n", state, e.RealPath, e.Store)
+		enabled, err := entryAgents(e)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%-8s %s\n         agents: %s\n         store: %s\n", state, e.RealPath, strings.Join(agents.Strings(enabled), ", "), e.Store)
 	}
 	return nil
 }

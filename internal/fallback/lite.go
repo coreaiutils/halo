@@ -1,5 +1,5 @@
 // Package fallback implements the no-FUSE "lite" mode: it symlinks the store's
-// AI files into the repo for the duration of a claude session and removes them
+// AI files into the repo for the duration of an agent session and removes them
 // on exit. Unlike the FUSE union, the files are visible while the session runs
 // (in `ls`, IDE, grep) — a deliberately weaker guarantee, logged on use.
 package fallback
@@ -10,32 +10,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-
-	"github.com/alexrios/halo/internal/store"
 )
 
 // Run reconciles any leftover halo symlinks, links the store's managed files
-// into repoDir, runs `claude` there, then removes the links. Leftovers from a
-// crashed prior run are cleaned up on the next invocation.
-func Run(repoDir, storeDir string, claudeArgs []string) error {
+// into repoDir, runs executable there, then removes the links. Leftovers from
+// a crashed prior run are cleaned up on the next invocation.
+func Run(repoDir, storeDir string, managed []string, executable string, args []string) error {
 	// A stale-link cleanup failure on startup is a warning, not a fatal error:
 	// link() below refuses to clobber and so will surface any genuine conflict,
-	// and aborting here would block the user from running claude at all.
-	if err := reconcile(repoDir, storeDir); err != nil { // clear stale links from a prior crash
+	// and aborting here would block the user from running the agent at all.
+	if err := reconcile(repoDir, storeDir, managed); err != nil { // clear stale links from a prior crash
 		fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", err)
 	}
 
 	fmt.Fprintln(os.Stderr, "halo: --lite mode — AI files are VISIBLE in the repo while this session runs")
 
-	linked, err := link(repoDir, storeDir)
+	linked, err := link(repoDir, storeDir, managed)
 	if err != nil {
-		if rerr := reconcile(repoDir, storeDir); rerr != nil {
+		if rerr := reconcile(repoDir, storeDir, managed); rerr != nil {
 			fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", rerr)
 		}
 		return err
 	}
 	defer func() {
-		// A defer cannot cleanly override the claude exit-code-bearing return,
+		// A defer cannot cleanly override the child exit-code-bearing return,
 		// so surface any leftover-link cleanup failure on stderr instead.
 		var errs error
 		for _, name := range linked {
@@ -46,7 +44,7 @@ func Run(repoDir, storeDir string, claudeArgs []string) error {
 		}
 	}()
 
-	cmd := exec.Command("claude", claudeArgs...)
+	cmd := exec.Command(executable, args...)
 	cmd.Dir = repoDir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
@@ -54,9 +52,9 @@ func Run(repoDir, storeDir string, claudeArgs []string) error {
 
 // link symlinks each managed store entry into the repo, skipping any name that
 // already exists as a real file (never clobber the user's content).
-func link(repoDir, storeDir string) ([]string, error) {
+func link(repoDir, storeDir string, managed []string) ([]string, error) {
 	var linked []string
-	for _, name := range store.Managed {
+	for _, name := range managed {
 		src := filepath.Join(storeDir, name)
 		if _, err := os.Lstat(src); err != nil {
 			continue // store does not have this entry
@@ -75,9 +73,9 @@ func link(repoDir, storeDir string) ([]string, error) {
 
 // reconcile removes any managed-name entries in the repo that are halo symlinks
 // (i.e. point into the store), tolerating leftovers from a crashed run.
-func reconcile(repoDir, storeDir string) error {
+func reconcile(repoDir, storeDir string, managed []string) error {
 	var errs error
-	for _, name := range store.Managed {
+	for _, name := range managed {
 		errs = errors.Join(errs, removeIfOurLink(filepath.Join(repoDir, name), storeDir))
 	}
 	return errs

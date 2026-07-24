@@ -6,7 +6,7 @@ import (
 	"os/exec"
 )
 
-// EditCmd opens the store (CLAUDE.md/.claude) in $EDITOR.
+// EditCmd opens the current repo's AI-context store in $EDITOR.
 type EditCmd struct{}
 
 func (EditCmd) Run() error {

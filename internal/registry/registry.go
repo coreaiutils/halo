@@ -22,10 +22,11 @@ import (
 
 // Entry is one managed repository.
 type Entry struct {
-	ID       string `json:"id"`        // stable slug+hash derived from RealPath
-	RealPath string `json:"real_path"` // canonical absolute path of the repo
-	Store    string `json:"store"`     // absolute path of the AI-context store
-	Mount    string `json:"mount"`     // absolute path of the union mountpoint
+	ID       string   `json:"id"`               // stable slug+hash derived from RealPath
+	RealPath string   `json:"real_path"`        // canonical absolute path of the repo
+	Store    string   `json:"store"`            // absolute path of the AI-context store
+	Mount    string   `json:"mount"`            // absolute path of the union mountpoint
+	Agents   []string `json:"agents,omitempty"` // enabled clients; missing means legacy Claude-only
 }
 
 // Registry is the on-disk index of managed repos.

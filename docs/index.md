@@ -6,9 +6,10 @@ description: halo keeps AI-agent context files out of your repo while agents sti
 # Introduction
 
 `halo` keeps AI-agent context files (`CLAUDE.md`, `.claude/`, root `AGENTS.md`,
-and `.agents/`) **out of your repository entirely**, while Claude Code and
-Codex still see them during development. They never appear in `ls`, the IDE
-file tree, fuzzy finders, `grep`, or `git status`, not even mid-session.
+`.agents/`, and `.kimi/`) **out of your repository entirely**, while Claude
+Code, Codex, and Kimi still see them during development. They never appear in
+`ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`, not even
+mid-session.
 
 Status: Linux and macOS are supported (macOS needs macFUSE for the default mount
 mode; `--lite` needs neither). Windows is out of scope. See
@@ -30,18 +31,22 @@ halo gives you two paths over the same project:
     CLAUDE.md
     .claude/...
     AGENTS.md
+    AGENTS.override.md
     .agents/...
+    .kimi/...
         │  unioned via in-process FUSE with
         ▼
 ~/dev/labs/foo/               your real repo: pristine, never touched
         │  presented at
         ▼
-~/.halo/mnt/<repo-id>/        what `halo claude` / `halo codex` runs inside
+~/.halo/mnt/<repo-id>/        what `halo claude` / `halo codex` / `halo kimi` runs inside
     src/ ...      → real repo (read/write passthrough)
     CLAUDE.md     → store
     .claude/      → store
     AGENTS.md      → store
+    AGENTS.override.md → store
     .agents/       → store
+    .kimi/         → store
 ```
 
 You, your editor, and `git` use the **real repo** and never see the AI files.

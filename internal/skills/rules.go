@@ -1,7 +1,5 @@
-// Package skills selects and projects a curated subset of Claude Code skills
-// into a repo, based on config-driven match rules evaluated against the repo
-// tree, so the global skill list stays small while per-project relevance
-// stays dynamic.
+// Package skills selects and projects curated agent skills into repositories
+// using config-driven match rules.
 package skills
 
 import (

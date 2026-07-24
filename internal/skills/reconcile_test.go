@@ -14,10 +14,9 @@ func mkSkill(t *testing.T, library, name string) {
 	}
 }
 
-// Reconcile is the shared primitive behind both the global skill set
-// (target = ~/.claude/skills) and a repo's project-tier set (target =
-// <store>/.claude/skills). It doesn't know which tier it's serving, so one
-// generic test suite covers both call sites.
+// Reconcile is shared by every agent's global and project skill tiers (for
+// example ~/.claude/skills and ~/.agents/skills). It doesn't know which tier
+// or agent it serves, so one generic suite covers every projection.
 func TestReconcile(t *testing.T) {
 	t.Run("adds a symlink for a newly selected skill", func(t *testing.T) {
 		target, library := t.TempDir(), t.TempDir()

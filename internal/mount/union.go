@@ -4,7 +4,7 @@
 // The union has two backing branches:
 //
 //	repo  — the real repository (read/write passthrough)
-//	store — the AI-context store holding CLAUDE.md and .claude/
+//	store — the AI-context store holding enabled agents' context files
 //
 // Resolution of an EXISTING path prefers the store, so the AI files (which live
 // only in the store) win. Creation of a NEW entry is path-preserving: it lands
@@ -12,8 +12,8 @@
 // shared directories (e.g. the root). The net effect, with no copy-back daemon:
 //
 //	edit src/main.go            -> repo   (parent src/ exists only in repo)
-//	edit CLAUDE.md              -> store  (lives only in store)
-//	new  .claude/commands/x.md  -> store  (parent .claude/ exists only in store)
+//	edit managed guidance       -> store  (lives only in store)
+//	new  managed-dir/child      -> store  (parent exists only in store)
 //	new  top-level file         -> repo   (root resolves repo-first)
 package mount
 
@@ -24,7 +24,6 @@ import (
 	"slices"
 	"syscall"
 
-	"github.com/alexrios/halo/internal/store"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 	"golang.org/x/sys/unix"
@@ -32,8 +31,9 @@ import (
 
 // uroot holds the two backing branch roots shared by every node in the mount.
 type uroot struct {
-	repo  string
-	store string
+	repo    string
+	store   string
+	managed []string
 }
 
 // resolve returns the backing absolute path for an existing rel path, store
@@ -63,14 +63,14 @@ func (r *uroot) createBranch(parentRel string) string {
 
 // branchFor picks the branch for a NEW entry named name under parentRel.
 //
-// At the root a managed name (CLAUDE.md, .claude) must always land in the store,
-// so a recreated managed file never escapes back into the repo; other root
-// entries prefer the repo.
+// At the root an enabled agent's managed name must always land in the store, so
+// a recreated managed file never escapes back into the repo; other root entries
+// prefer the repo.
 //
 // Below the root we route to whichever branch owns the VISIBLE parent, i.e. the
-// one resolve() shows. This matters when both branches hold the parent dir (e.g.
-// a store .claude shadowing a repo .claude): resolve() surfaces the store dir,
-// so its new children must land in the store too. Routing by mere repo presence
+// one resolve() shows. This matters when both branches hold the parent dir:
+// resolve() surfaces the store dir, so its new children must land there too.
+// Routing by mere repo presence
 // (as createBranch does) would write them into the hidden repo dir, leaking
 // managed content into the repo. resolve() reports the store branch first, so
 // withinBranch(abs, store) tells us which branch is actually visible.
@@ -79,7 +79,7 @@ func (r *uroot) createBranch(parentRel string) string {
 // gates child ops on an existing parent) we keep prior behavior via createBranch.
 func (r *uroot) branchFor(parentRel, name string) string {
 	if parentRel == "" {
-		if slices.Contains(store.Managed, name) {
+		if slices.Contains(r.managed, name) {
 			return r.store
 		}
 		return r.createBranch(parentRel) // shared root prefers repo
@@ -103,8 +103,8 @@ type node struct {
 }
 
 // NewRoot builds the union root node for the given repo and store directories.
-func NewRoot(repo, store string) fs.InodeEmbedder {
-	return &node{root: &uroot{repo: repo, store: store}}
+func NewRoot(repo, store string, managed []string) fs.InodeEmbedder {
+	return &node{root: &uroot{repo: repo, store: store, managed: managed}}
 }
 
 func (n *node) child(name string) string { return filepath.Join(n.rel, name) }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alexrios/halo/internal/agents"
 	"github.com/alexrios/halo/internal/registry"
 )
 
@@ -62,4 +63,20 @@ func load() (*repoContext, error) {
 		return nil, fmt.Errorf("repo %s is not managed; run `halo init` here first", repo)
 	}
 	return &repoContext{home: home, repo: repo, entry: entry}, nil
+}
+
+func entryAgents(entry registry.Entry) ([]agents.Kind, error) {
+	kinds, err := agents.Enabled(entry.Agents)
+	if err != nil {
+		return nil, fmt.Errorf("registry entry for %s: %w", entry.RealPath, err)
+	}
+	return kinds, nil
+}
+
+func entryManaged(entry registry.Entry) ([]string, error) {
+	kinds, err := entryAgents(entry)
+	if err != nil {
+		return nil, err
+	}
+	return agents.Managed(kinds)
 }

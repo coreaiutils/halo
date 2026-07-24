@@ -6,6 +6,33 @@ import (
 	"testing"
 )
 
+func TestRunGenericAgentAndCleanup(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	managed := []string{"CLAUDE.md", "AGENTS.md"}
+	for _, name := range managed {
+		if err := os.WriteFile(filepath.Join(store, name), []byte("context"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(t.TempDir(), "cwd")
+	script := `test -L CLAUDE.md && test -L AGENTS.md && pwd > "$1"`
+	if err := Run(repo, store, managed, "sh", []string{"-c", script, "halo-test", marker}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); got != repo+"\n" {
+		t.Fatalf("child cwd = %q, want %q", got, repo+"\n")
+	}
+	for _, name := range managed {
+		if _, err := os.Lstat(filepath.Join(repo, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s link was not cleaned up: %v", name, err)
+		}
+	}
+}
+
 // removeIfOurLink is the only thing in lite mode that deletes paths in the
 // user's repo. It must remove ONLY symlinks that point into the store, never a
 // real file and never a symlink that points elsewhere.

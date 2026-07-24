@@ -14,7 +14,8 @@ HALO_HOME=/tmp/halo-test halo status
 ```
 
 Agent-owned global skill directories are intentionally outside `HALO_HOME`:
-Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills`.
+Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills`; Kimi uses
+`~/.kimi/skills`.
 
 ## Layout
 
@@ -31,6 +32,8 @@ Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills`.
     skills-rules.json          Claude project-selection rules
     skills-global-codex.json   Codex global set
     skills-rules-codex.json    Codex project-selection rules
+    skills-global-kimi.json    Kimi global set
+    skills-rules-kimi.json     Kimi project-selection rules
     skills-lastop.json         one-step skills undo record
 ```
 
@@ -44,7 +47,7 @@ Each entry contains:
 | `real_path` | Canonical absolute repository path. |
 | `store` | Absolute context store path. |
 | `mount` | Absolute union mountpoint. |
-| `agents` | Enabled values in stable `claude`, `codex` order. |
+| `agents` | Enabled values in stable `claude`, `codex`, `kimi` order. |
 
 The `agents` field is backward-compatible: a missing or empty value means a
 legacy Claude-only registration. Registry writes use a unique temporary file
@@ -56,6 +59,7 @@ and rename; read-modify-write updates hold `registry.lock`.
 |---|---|
 | Claude | `CLAUDE.md`, `.claude/` |
 | Codex | root `AGENTS.md`, root `AGENTS.override.md`, `.agents/` |
+| Kimi | root `AGENTS.md`, `.kimi/` |
 
 Nested `AGENTS.md` and project `.codex/` remain in the repository. Enabled
 managed names are appended idempotently to `.git/info/exclude` for standard Git

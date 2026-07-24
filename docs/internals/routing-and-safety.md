@@ -28,9 +28,10 @@ A **new** entry is created in the branch that owns its **visible parent
 directory**:
 
 - At the **root**, an enabled agent's managed name goes to the **store**:
-  `CLAUDE.md`/`.claude` for Claude and
-  `AGENTS.md`/`AGENTS.override.md`/`.agents` for Codex. Any other new
-  top-level entry goes to the **repo** (the shared root prefers the repo).
+  `CLAUDE.md`/`.claude` for Claude,
+  `AGENTS.md`/`AGENTS.override.md`/`.agents` for Codex, and
+  `AGENTS.md`/`.kimi` for Kimi. Any other new top-level entry goes to the
+  **repo** (the shared root prefers the repo).
 - Below the root, halo resolves the parent and creates in whichever branch
   actually owns it. Because resolution is store-first, a store directory that
   *shadows* a same-named repo directory (e.g. a store `.claude` over a repo

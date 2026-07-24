@@ -3,8 +3,13 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+var claudeManaged = []string{"CLAUDE.md", ".claude"}
+
+const claudeScaffold = "# Project context\n"
 
 // MoveIn relocates managed files from the repo into the store. If a name exists
 // in BOTH, it must refuse rather than clobber either copy.
@@ -15,7 +20,7 @@ func TestMoveIn(t *testing.T) {
 		if err := os.WriteFile(src, []byte("repo ctx"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		moved, err := MoveIn(repo, store)
+		moved, err := MoveIn(repo, store, claudeManaged)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +44,7 @@ func TestMoveIn(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(store, "CLAUDE.md"), []byte("store"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := MoveIn(repo, store); err == nil {
+		if _, err := MoveIn(repo, store, claudeManaged); err == nil {
 			t.Fatal("MoveIn must error when the file exists in both branches")
 		}
 		// Neither copy may be touched on refusal.
@@ -66,7 +71,7 @@ func TestMoveIn(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(store, ".claude"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		moved, err := MoveIn(repo, store)
+		moved, err := MoveIn(repo, store, claudeManaged)
 		if err == nil {
 			t.Fatal("MoveIn must error when a managed name exists in both")
 		}
@@ -95,7 +100,7 @@ func TestMoveIn(t *testing.T) {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
-		moved, err := MoveIn(repo, store)
+		moved, err := MoveIn(repo, store, claudeManaged)
 		if err == nil {
 			t.Fatal("MoveIn must error on a symlinked managed entry")
 		}
@@ -118,7 +123,7 @@ func TestMoveIn(t *testing.T) {
 func TestScaffold(t *testing.T) {
 	t.Run("creates starter in an empty store", func(t *testing.T) {
 		store := t.TempDir()
-		created, err := Scaffold(store)
+		created, err := Scaffold(store, claudeManaged, "CLAUDE.md", claudeScaffold)
 		if err != nil || !created {
 			t.Fatalf("Scaffold = %v,%v, want true,nil", created, err)
 		}
@@ -133,7 +138,7 @@ func TestScaffold(t *testing.T) {
 		if err := os.WriteFile(existing, []byte("mine"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		created, err := Scaffold(store)
+		created, err := Scaffold(store, claudeManaged, "CLAUDE.md", claudeScaffold)
 		if err != nil || created {
 			t.Fatalf("Scaffold = %v,%v, want false,nil", created, err)
 		}
@@ -141,4 +146,77 @@ func TestScaffold(t *testing.T) {
 			t.Fatalf("existing content overwritten: %q", b)
 		}
 	})
+
+	t.Run("scaffolds Codex independently of existing Claude context", func(t *testing.T) {
+		store := t.TempDir()
+		if err := os.WriteFile(filepath.Join(store, "CLAUDE.md"), []byte("claude"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		created, err := Scaffold(
+			store,
+			[]string{"AGENTS.md", "AGENTS.override.md", ".agents"},
+			"AGENTS.md",
+			"# Codex\n",
+		)
+		if err != nil || !created {
+			t.Fatalf("Scaffold Codex = %v,%v, want true,nil", created, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(store, "AGENTS.md")); err != nil || string(data) != "# Codex\n" {
+			t.Fatalf("starter AGENTS.md = %q,%v", data, err)
+		}
+	})
+}
+
+func TestMoveInMixedAgentsPreflightIsAtomic(t *testing.T) {
+	repo, storeDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("repo Claude"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("repo Codex"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(storeDir, "AGENTS.md"), []byte("store Codex"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	managed := []string{"CLAUDE.md", ".claude", "AGENTS.md", "AGENTS.override.md", ".agents"}
+	moved, err := MoveIn(repo, storeDir, managed)
+	if err == nil || len(moved) != 0 {
+		t.Fatalf("MoveIn = %v,%v, want no moves and an error", moved, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(repo, "CLAUDE.md")); err != nil || string(data) != "repo Claude" {
+		t.Fatalf("repo CLAUDE.md changed: %q,%v", data, err)
+	}
+}
+
+func TestSeedExcludeAgentNames(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	managed := []string{"AGENTS.md", "AGENTS.override.md", ".agents"}
+	if err := SeedExclude(repo, managed); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedExclude(repo, managed); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range managed {
+		if got := countLine(string(data), name); got != 1 {
+			t.Fatalf("%s appears %d times, want once\n%s", name, got, data)
+		}
+	}
+}
+
+func countLine(data, want string) int {
+	count := 0
+	for _, line := range strings.Split(data, "\n") {
+		if line == want {
+			count++
+		}
+	}
+	return count
 }

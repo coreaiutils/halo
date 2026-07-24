@@ -30,7 +30,7 @@ homebrew_casks:
     binaries:
       - halo
     homepage: "https://github.com/alexrios/halo"
-    description: "Invisible AI context for Claude Code"
+    description: "Invisible AI context for Claude Code, Codex, and Kimi"
     directory: Casks
     repository:
       owner: alexrios

@@ -74,7 +74,7 @@ func TestCreateBranchRouting(t *testing.T) {
 // path-preserving repo-first rule.
 func TestBranchForManagedRouting(t *testing.T) {
 	repo, store := t.TempDir(), t.TempDir()
-	r := &uroot{repo: repo, store: store} // both roots exist; repo owns "".
+	r := &uroot{repo: repo, store: store, managed: []string{"CLAUDE.md", ".claude"}} // both roots exist; repo owns "".
 
 	cases := []struct {
 		name      string
@@ -97,6 +97,23 @@ func TestBranchForManagedRouting(t *testing.T) {
 	}
 }
 
+func TestBranchForCodexManagedRouting(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	r := &uroot{
+		repo:    repo,
+		store:   store,
+		managed: []string{"AGENTS.md", "AGENTS.override.md", ".agents"},
+	}
+	for _, name := range r.managed {
+		if got := r.branchFor("", name); got != store {
+			t.Errorf("branchFor(%q) = %q, want store %q", name, got, store)
+		}
+	}
+	if got := r.branchFor("", ".codex"); got != repo {
+		t.Errorf("unmanaged .codex routed to %q, want repo %q", got, repo)
+	}
+}
+
 // branchFor must route children of a directory by the VISIBLE parent's branch.
 // When a dir exists in BOTH branches, resolve() surfaces the store copy, so its
 // new children must land in the store too -- not in the hidden repo dir, which
@@ -111,7 +128,7 @@ func TestBranchForStoreShadowedParent(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(store, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &uroot{repo: repo, store: store}
+	r := &uroot{repo: repo, store: store, managed: []string{"CLAUDE.md", ".claude"}}
 
 	if got := r.branchFor(".claude", "x.md"); got != store {
 		t.Errorf("branchFor(.claude, x.md) = %q, want store %q", got, store)
@@ -136,7 +153,7 @@ func TestRenameDstBranch(t *testing.T) {
 	mkfile(t, filepath.Join(store, "CLAUDE.md"))
 	mkfile(t, filepath.Join(repo, "draft.md"))
 	mkfile(t, filepath.Join(repo, "other.md"))
-	r := &uroot{repo: repo, store: store}
+	r := &uroot{repo: repo, store: store, managed: []string{"CLAUDE.md", ".claude"}}
 
 	repoSrc := filepath.Join(repo, "draft.md")
 	storeSrc := filepath.Join(store, "CLAUDE.md")

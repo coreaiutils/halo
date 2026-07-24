@@ -11,8 +11,7 @@ import (
 // selected name found in libraryDir that isn't already correctly linked, and
 // removes any existing entry that is a halo-owned symlink (one that resolves
 // into libraryDir) no longer in selected. It is the shared primitive behind
-// both the global skill set (targetDir = ~/.claude/skills) and a repo's
-// project-tier set (targetDir = <store>/.claude/skills).
+// every agent's global and project skill tiers.
 //
 // It never deletes or overwrites an entry that isn't a symlink into
 // libraryDir — a real directory or a foreign symlink is left alone, and a

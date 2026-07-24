@@ -29,10 +29,37 @@ type LastOp struct {
 	// Names is the set actually affected by the operation (a diff against
 	// prior state where relevant, not necessarily the raw command args).
 	Names []string `json:"names"`
+	// Agent identifies the global directory affected by migrate/global
+	// operations. Empty records predate multi-agent support and mean Claude.
+	Agent string `json:"agent,omitempty"`
 	// WasGlobal is set only for OpRemove: the subset of Names that were
-	// symlinked into the global set before being trashed, so undo can
-	// restore those symlinks too.
+	// symlinked into Claude's global set before being trashed. It is retained
+	// for decoding legacy undo records.
 	WasGlobal []string `json:"wasGlobal,omitempty"`
+	// WasGlobalByAgent records every global set a removed skill belonged to.
+	WasGlobalByAgent map[string][]string `json:"wasGlobalByAgent,omitempty"`
+}
+
+// AgentOrClaude preserves the meaning of undo records written before
+// multi-agent support.
+func (op LastOp) AgentOrClaude() string {
+	if op.Agent == "" {
+		return "claude"
+	}
+	return op.Agent
+}
+
+// GlobalMemberships returns remove-time global membership in the current
+// multi-agent form, folding legacy WasGlobal into Claude's membership.
+func (op LastOp) GlobalMemberships() map[string][]string {
+	out := make(map[string][]string, len(op.WasGlobalByAgent)+1)
+	for agent, names := range op.WasGlobalByAgent {
+		out[agent] = append([]string(nil), names...)
+	}
+	if len(op.WasGlobal) > 0 {
+		out["claude"] = append(out["claude"], op.WasGlobal...)
+	}
+	return out
 }
 
 // LoadLastOp reads the last-operation record at path. A missing file means

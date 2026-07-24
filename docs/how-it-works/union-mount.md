@@ -9,7 +9,7 @@ halo presents a single directory that is the **union** of two backing branches:
 
 - **repo**: your real repository, read/write passthrough.
 - **store**: the enabled agents' context (`CLAUDE.md`, `.claude/`, root
-  `AGENTS.md`, `AGENTS.override.md`, and `.agents/`) under `~/.halo`.
+  `AGENTS.md`, `AGENTS.override.md`, `.agents/`, and `.kimi/`) under `~/.halo`.
 
 The union is served by an in-process FUSE filesystem (built on
 [go-fuse](https://github.com/hanwen/go-fuse)). Nothing is copied between the two
@@ -63,8 +63,8 @@ as untracked changes. This is a no-op when the repo is not a git working tree.
 
 ## Lifecycle
 
-`halo claude` and `halo codex` mount, run their executable in the mount, and
-unmount on exit, wired to both normal return and signals. `halo mount` instead
-launches a **detached** server (via a hidden `__serve` subcommand) that keeps
-serving until `halo umount`. The detached parent waits for the child to signal
-readiness over a pipe before reporting success.
+`halo claude`, `halo codex`, and `halo kimi` mount, run their executable in the
+mount, and unmount on exit, wired to both normal return and signals. `halo mount`
+instead launches a **detached** server (via a hidden `__serve` subcommand) that
+keeps serving until `halo umount`. The detached parent waits for the child to
+signal readiness over a pipe before reporting success.

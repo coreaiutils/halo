@@ -16,26 +16,28 @@ Each registered repo has one source-of-truth directory under `~/.halo`:
     AGENTS.md
     AGENTS.override.md
     .agents/...
+    .kimi/...
 ```
 
-Only enabled agents' paths are managed. `halo init --agent claude|codex|all`
+Only enabled agents' paths are managed. `halo init --agent claude|codex|kimi|all`
 moves the selected surface after an all-or-nothing preflight and creates that
 agent's starter independently when no native context exists. A repo can enable
-the second agent later without replacing its first context.
+additional agents later without replacing earlier context.
 
-The shared store and mount deliberately expose both context sets when both
-agents are enabled. Claude and Codex each discover only their native guidance
+The shared store and mount deliberately expose every enabled agent's context
+set. Claude, Codex, and Kimi each discover only their native guidance
 automatically. Nested Codex `AGENTS.md` and project `.codex/` are not managed.
 
-`halo edit` opens the entire store so both contexts can be maintained together.
+`halo edit` opens the entire store so every enabled context can be maintained together.
 
 ## `--lite` mode
 
-When FUSE is unavailable, both launchers can use the symlink fallback:
+When FUSE is unavailable, every launcher can use the symlink fallback:
 
 ```sh
 halo claude --lite
 halo codex --lite
+halo kimi --lite
 ```
 
 Lite mode reconciles stale halo links, symlinks every enabled agent's existing
@@ -53,5 +55,5 @@ symlinks are never removed.
 |---|---|---|
 | Context visible in real repo | never | during the session |
 | Requires FUSE | yes | no |
-| Shared Claude/Codex view | yes | yes |
+| Shared multi-agent view | yes | yes |
 | Mechanism | in-process union mount | temporary symlinks |

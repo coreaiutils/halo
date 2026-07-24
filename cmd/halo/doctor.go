@@ -6,12 +6,13 @@ import (
 	"os/exec"
 	"slices"
 
+	"github.com/alexrios/halo/internal/agents"
 	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/skills"
 )
 
-// DoctorCmd checks the FUSE engine, claude, and per-repo health.
+// DoctorCmd checks FUSE, supported agent executables, and per-repo health.
 type DoctorCmd struct{}
 
 func (DoctorCmd) Run() error {
@@ -20,10 +21,13 @@ func (DoctorCmd) Run() error {
 	} else {
 		fmt.Println("FUSE engine: ok")
 	}
-	if _, err := exec.LookPath("claude"); err != nil {
-		fmt.Println("claude:      NOT in PATH")
-	} else {
-		fmt.Println("claude:      ok")
+	for _, kind := range agents.All() {
+		spec, _ := agents.Get(kind)
+		if _, err := exec.LookPath(spec.Executable); err != nil {
+			fmt.Printf("%-12s NOT in PATH\n", kind+":")
+		} else {
+			fmt.Printf("%-12s ok\n", kind+":")
+		}
 	}
 	reg, err := registry.Load()
 	if err != nil {
@@ -31,6 +35,12 @@ func (DoctorCmd) Run() error {
 	}
 	for _, e := range reg.List() {
 		fmt.Printf("repo %s\n", e.RealPath)
+		enabled, err := entryAgents(e)
+		if err != nil {
+			fmt.Printf("  agents:  INVALID (%v)\n", err)
+		} else {
+			fmt.Printf("  agents:  %v\n", agents.Strings(enabled))
+		}
 		if fi, err := os.Stat(e.Store); err != nil || !fi.IsDir() {
 			fmt.Println("  store:   MISSING")
 		} else {
@@ -58,24 +68,27 @@ func checkSkills(home string) error {
 	}
 
 	var issues []string
-	global, err := skills.LoadGlobal(globalPath(home))
-	if err != nil {
-		return err
-	}
-	for _, name := range global {
-		if !slices.Contains(names, name) {
-			issues = append(issues, fmt.Sprintf("global set references missing skill %q", name))
+	for _, kind := range agents.All() {
+		spec, _ := agents.Get(kind)
+		global, err := skills.LoadGlobal(agentGlobalPath(home, spec))
+		if err != nil {
+			return err
 		}
-	}
-
-	rules, err := skills.LoadRules(rulesPath(home))
-	if err != nil {
-		return err
-	}
-	for _, r := range rules {
-		for _, name := range r.Skills {
+		for _, name := range global {
 			if !slices.Contains(names, name) {
-				issues = append(issues, fmt.Sprintf("rule %q references missing skill %q", r.Match, name))
+				issues = append(issues, fmt.Sprintf("%s global set references missing skill %q", kind, name))
+			}
+		}
+
+		rules, err := skills.LoadRules(agentRulesPath(home, spec))
+		if err != nil {
+			return err
+		}
+		for _, r := range rules {
+			for _, name := range r.Skills {
+				if !slices.Contains(names, name) {
+					issues = append(issues, fmt.Sprintf("%s rule %q references missing skill %q", kind, r.Match, name))
+				}
 			}
 		}
 	}

@@ -16,7 +16,11 @@ func TestLastOpRoundTrip(t *testing.T) {
 
 	t.Run("save then load round-trips", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "nested", "skills-lastop.json")
-		want := LastOp{Op: OpRemove, Names: []string{"golang", "postgres"}, WasGlobal: []string{"golang"}}
+		want := LastOp{
+			Op:               OpRemove,
+			Names:            []string{"golang", "postgres"},
+			WasGlobalByAgent: map[string][]string{"claude": {"golang"}, "codex": {"postgres"}},
+		}
 		if err := SaveLastOp(path, want); err != nil {
 			t.Fatal(err)
 		}
@@ -26,6 +30,16 @@ func TestLastOpRoundTrip(t *testing.T) {
 		}
 		if got == nil || !reflect.DeepEqual(*got, want) {
 			t.Fatalf("LoadLastOp = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("legacy records default to Claude", func(t *testing.T) {
+		op := LastOp{Op: OpRemove, Names: []string{"golang"}, WasGlobal: []string{"golang"}}
+		if got := op.AgentOrClaude(); got != "claude" {
+			t.Fatalf("AgentOrClaude = %q, want claude", got)
+		}
+		if got := op.GlobalMemberships()["claude"]; !reflect.DeepEqual(got, []string{"golang"}) {
+			t.Fatalf("legacy memberships = %v, want [golang]", got)
 		}
 	})
 
