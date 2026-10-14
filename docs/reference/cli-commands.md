@@ -16,7 +16,7 @@ to its Git top-level or to the directory itself outside Git.
 | `halo edit` | Open the repo's context store. |
 | `halo status` | Show mount state, enabled agents, and store paths. |
 | `halo doctor` | Check FUSE, executables, repos, and skills. |
-| `halo skills` | Manage the shared skills library and agent-specific sets. |
+| `halo skills` | Choose which skills Claude and Codex see per repo. |
 
 ## `halo init`
 
@@ -81,10 +81,9 @@ Reports:
 - FUSE availability;
 - whether `claude`, `codex`, and `kimi` are on `PATH`;
 - enabled agents, store health, and mount state per repo;
-- missing library skills referenced by any agent's global set or rules.
+- skills named by any agent's global set or rules that aren't installed.
 
 ## `halo skills`
 
-See [Skills](./skills.md). Subcommands are `migrate`, `global add`,
-`global remove`, `list`, and `remove`. Every mutating one of those (all but
-`list`) also has its own scoped `undo` child, e.g. `halo skills migrate undo`.
+See [Skills](./skills.md). Subcommands are `global add`, `global remove`, and
+`list`.

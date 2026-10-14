@@ -56,48 +56,53 @@ func (DoctorCmd) Run() error {
 	return checkSkills(home)
 }
 
-// checkSkills reports on the skills library's integrity: a global-set or
-// rules-file entry that names a skill missing from the library is a silent
-// no-op at Reconcile/Select time otherwise, so doctor surfaces it instead of
-// leaving it to be discovered as "why didn't this skill load".
+// checkSkills reports global-set and rules-file entries that name a skill
+// the agent doesn't have installed: those silently select nothing at launch
+// otherwise, surfacing only as "why didn't this skill load".
 func checkSkills(home string) error {
-	lib := libraryDir(home)
-	names, err := skills.ListSkills(lib)
-	if err != nil {
-		return err
-	}
-
 	var issues []string
-	for _, kind := range agents.All() {
-		spec, _ := agents.Get(kind)
+	for _, spec := range skillAgents() {
+		all, err := discoverSkills(spec)
+		if err != nil {
+			return err
+		}
+		names := skills.Names(all)
+
 		global, err := skills.LoadGlobal(agentGlobalPath(home, spec))
 		if err != nil {
 			return err
 		}
 		for _, name := range global {
 			if !slices.Contains(names, name) {
-				issues = append(issues, fmt.Sprintf("%s global set references missing skill %q", kind, name))
+				issues = append(issues, fmt.Sprintf("%s global set references missing skill %q", spec.Kind, name))
 			}
 		}
 
-		rules, err := skills.LoadRules(agentRulesPath(home, spec))
+		cfg, err := skills.LoadRules(agentRulesPath(home, spec))
 		if err != nil {
-			return err
+			issues = append(issues, err.Error())
+			continue
 		}
-		for _, r := range rules {
+		if cfg == nil {
+			continue
+		}
+		if spec.Kind == agents.Codex && cfg.HideMode() != skills.HideOff {
+			issues = append(issues, fmt.Sprintf("%s: codex only supports hide %q", spec.RulesFile, skills.HideOff))
+		}
+		for _, r := range cfg.Rules {
 			for _, name := range r.Skills {
 				if !slices.Contains(names, name) {
-					issues = append(issues, fmt.Sprintf("%s rule %q references missing skill %q", kind, r.Match, name))
+					issues = append(issues, fmt.Sprintf("%s rule %q references missing skill %q", spec.Kind, r.Match, name))
 				}
 			}
 		}
 	}
 
 	if len(issues) == 0 {
-		fmt.Printf("skills:      ok (%d in library)\n", len(names))
+		fmt.Println("skills:      ok")
 		return nil
 	}
-	fmt.Printf("skills:      %d issue(s) (%d in library)\n", len(issues), len(names))
+	fmt.Printf("skills:      %d issue(s)\n", len(issues))
 	for _, issue := range issues {
 		fmt.Printf("  %s\n", issue)
 	}

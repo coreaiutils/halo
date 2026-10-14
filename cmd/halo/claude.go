@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/alexrios/halo/internal/agents"
@@ -70,8 +71,10 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 		return err
 	}
 
-	if err := injectSkills(ctx, spec); err != nil {
+	if withSkills, err := skillArgs(ctx, spec, args); err != nil {
 		fmt.Fprintf(os.Stderr, "halo: skills: %v\n", err)
+	} else {
+		args = withSkills
 	}
 
 	if lite {
@@ -119,29 +122,71 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 	return runExit(runErr)
 }
 
-// injectSkills computes this agent's project-tier selection and symlinks it
-// into the agent-native store directory, where FUSE/lite exposes it.
+// skillArgs prepends the flags that show the skills selected for this repo
+// (the agent's global set plus whatever its rules file selects) and hide every
+// other skill the agent would load globally. Nothing is written into the repo
+// or the store, so a session launched without halo simply sees every skill.
 //
-// A repo that has never touched this feature (no rules configured, and
-// nothing previously materialized) stays a strict no-op. Once a target has
-// been materialized, Reconcile keeps running even with no rules so clearing a
-// rules file removes stale halo links.
-func injectSkills(ctx *repoContext, spec agents.Spec) error {
-	rules, err := skills.LoadRules(agentRulesPath(ctx.home, spec))
-	if err != nil {
-		return err
+// An agent without a rules file is a strict no-op, as is an agent halo doesn't
+// manage skills for.
+func skillArgs(ctx *repoContext, spec agents.Spec, args []string) ([]string, error) {
+	if len(spec.GlobalSkills) == 0 {
+		return args, nil
 	}
-	target := filepath.Join(ctx.entry.Store, spec.ProjectSkills)
-	if len(rules) == 0 {
-		if _, err := os.Lstat(target); os.IsNotExist(err) {
-			return nil
+	cfg, err := skills.LoadRules(agentRulesPath(ctx.home, spec))
+	if err != nil || cfg == nil {
+		return args, err
+	}
+	shown, hidden, err := partitionSkills(ctx.home, ctx.repo, spec, cfg)
+	if err != nil || len(shown)+len(hidden) == 0 {
+		return args, err
+	}
+
+	switch spec.Kind {
+	case agents.Claude:
+		for _, a := range args {
+			if a == "--settings" || strings.HasPrefix(a, "--settings=") {
+				return args, errors.New("--settings was passed explicitly; not hiding any skills")
+			}
 		}
+		data, err := skills.ClaudeSettings(shown, hidden, cfg.HideMode())
+		if err != nil {
+			return args, err
+		}
+		path := filepath.Join(ctx.home, "skills-settings", ctx.entry.ID+".json")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return args, err
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			return args, err
+		}
+		return append([]string{"--settings", path}, args...), nil
+	case agents.Codex:
+		if cfg.HideMode() != skills.HideOff {
+			return args, fmt.Errorf("%s: codex only supports hide %q", spec.RulesFile, skills.HideOff)
+		}
+		return append([]string{"-c", skills.CodexConfig(shown, hidden)}, args...), nil
 	}
-	selected, err := skills.Select(ctx.repo, rules)
+	return args, nil
+}
+
+// partitionSkills splits the skills spec's agent loads globally into those in
+// its global set or selected by cfg for repo, and the rest.
+func partitionSkills(home, repo string, spec agents.Spec, cfg *skills.Config) (shown, hidden []skills.Skill, err error) {
+	all, err := discoverSkills(spec)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	return skills.Reconcile(target, libraryDir(ctx.home), selected)
+	global, err := skills.LoadGlobal(agentGlobalPath(home, spec))
+	if err != nil {
+		return nil, nil, err
+	}
+	selected, err := skills.Select(repo, cfg.Rules)
+	if err != nil {
+		return nil, nil, err
+	}
+	shown, hidden = skills.Partition(all, append(global, selected...))
+	return shown, hidden, nil
 }
 
 // runExit propagates a child process exit code instead of always returning 1.

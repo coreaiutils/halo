@@ -5,11 +5,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-// skipDirs are pruned from the repo walk: they're either huge, foreign, or
+// skipDirs are pruned from the fallback repo walk: they're either huge, foreign, or
 // (for .git) never relevant to stack detection.
 var skipDirs = map[string]bool{
 	".git":         true,
@@ -22,7 +23,7 @@ var skipDirs = map[string]bool{
 // selection.
 const maxContainsRead = 1 << 20 // 1MB
 
-// Select walks repoDir once and evaluates every rule against it, returning
+// Select lists repoDir's files once (see listFiles) and evaluates every rule against it, returning
 // the deduplicated union of all Skills from rules that fire, in first-seen
 // order.
 //
@@ -75,8 +76,8 @@ func Explain(repoDir string, rules []Rule) ([]Rule, error) {
 	return out, nil
 }
 
-// evaluate walks repoDir once and reports, per rule (by index), whether it
-// fired. Every Match pattern is validated before the walk starts, so a
+// evaluate lists repoDir's files once and reports, per rule (by index), whether it
+// fired. Every Match pattern is validated before any file is listed, so a
 // typoed glob surfaces as an error immediately rather than silently
 // selecting nothing.
 func evaluate(repoDir string, rules []Rule) ([]bool, error) {
@@ -89,8 +90,49 @@ func evaluate(repoDir string, rules []Rule) ([]bool, error) {
 		}
 	}
 
+	files, err := listFiles(repoDir)
+	if err != nil {
+		return nil, err
+	}
 	fired := make([]bool, len(rules))
-	err := filepath.WalkDir(repoDir, func(path string, d fs.DirEntry, err error) error {
+	for _, rel := range files {
+		for i, r := range rules {
+			if fired[i] || !matchesRule(r.Match, rel) {
+				continue
+			}
+			if r.Contains != "" {
+				ok, err := fileContains(filepath.Join(repoDir, filepath.FromSlash(rel)), r.Contains)
+				if err != nil || !ok {
+					continue
+				}
+			}
+			fired[i] = true
+		}
+		if allFired(fired) {
+			break
+		}
+	}
+	return fired, nil
+}
+
+// listFiles returns every file under repoDir as a "/"-separated relative
+// path. Inside a git work tree it asks git for tracked plus untracked,
+// non-ignored files, so build output and dependency trees never get walked;
+// anywhere else it falls back to a walk that prunes skipDirs.
+func listFiles(repoDir string) ([]string, error) {
+	out, err := exec.Command("git", "-C", repoDir, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
+	if err == nil {
+		var files []string
+		for f := range strings.SplitSeq(string(out), "\x00") {
+			if f != "" {
+				files = append(files, f)
+			}
+		}
+		return files, nil
+	}
+
+	var files []string
+	err = filepath.WalkDir(repoDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -104,27 +146,10 @@ func evaluate(repoDir string, rules []Rule) ([]bool, error) {
 		if err != nil {
 			return nil
 		}
-		for i, r := range rules {
-			if fired[i] || !matchesRule(r.Match, rel) {
-				continue
-			}
-			if r.Contains != "" {
-				ok, err := fileContains(path, r.Contains)
-				if err != nil || !ok {
-					continue
-				}
-			}
-			fired[i] = true
-		}
-		if allFired(fired) {
-			return filepath.SkipAll
-		}
+		files = append(files, filepath.ToSlash(rel))
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return fired, nil
+	return files, err
 }
 
 func allFired(fired []bool) bool {

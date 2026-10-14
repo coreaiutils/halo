@@ -18,7 +18,7 @@ type CLI struct {
 	Edit   EditCmd   `cmd:"" help:"Open the current repo's AI-context store in $EDITOR."`
 	Status StatusCmd `cmd:"" aliases:"ls" help:"List managed repos, enabled agents, and mount state."`
 	Doctor DoctorCmd `cmd:"" help:"Check FUSE, agent executables, and per-repo health."`
-	Skills SkillsCmd `cmd:"" help:"Manage the halo-managed skills library and per-repo skill selection."`
+	Skills SkillsCmd `cmd:"" help:"Choose which skills each agent sees, per repo."`
 	Serve  ServeCmd  `cmd:"" name:"__serve" hidden:"" help:"Internal: blocking server for a detached mount."`
 }
 
