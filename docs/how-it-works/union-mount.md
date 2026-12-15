@@ -6,8 +6,10 @@ description: How halo presents a single directory that unions the repo and the s
 halo presents a single directory that is the **union** of two backing branches:
 
 - **repo**: your real repository, read/write passthrough.
-- **store**: the enabled agents' context (`CLAUDE.md`, `.claude/`, root
-  `AGENTS.md`, `AGENTS.override.md`, `.agents/`, and `.kimi/`) under `~/.halo`.
+- **store**: the canonical context (`AGENTS.md`, `AGENTS.override.md`, `.agents/`)
+  plus optional agent-specific files (`.claude/`) under `~/.halo`. When Claude
+  is enabled, `CLAUDE.md` is projected from `store/AGENTS.md` and `.claude/skills/`
+  from `store/.agents/skills/` unless physical copies already exist in the store.
 
 The union is served by an in-process FUSE filesystem (built on
 [go-fuse](https://github.com/hanwen/go-fuse)). Nothing is copied between the two
@@ -61,7 +63,7 @@ as untracked changes. This is a no-op when the repo is not a git working tree.
 
 ## Lifecycle
 
-`halo claude`, `halo codex`, and `halo kimi` mount, run their executable in the
+`halo claude`, `halo codex`, and `halo run` mount, run their executable in the
 mount, and unmount on exit, wired to both normal return and signals. `halo mount`
 instead launches a **detached** server (via a hidden `__serve` subcommand) that
 keeps serving until `halo umount`. The detached parent waits for the child to

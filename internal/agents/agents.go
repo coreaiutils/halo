@@ -1,4 +1,4 @@
-// Package agents defines the AI clients halo can project context for.
+// Package agents defines the AI clients halo can project canonical context for.
 package agents
 
 import (
@@ -12,18 +12,40 @@ type Kind string
 const (
 	Claude Kind = "claude"
 	Codex  Kind = "codex"
-	Kimi   Kind = "kimi"
 )
 
-// Spec describes one client's executable and repo-local context surface.
-// GlobalSkills lists the home-relative dirs the client loads user skills
-// from; an empty list means halo doesn't manage that client's skills.
+// CanonicalGuidance is the single source of truth filename stored in
+// ~/.halo/store/<id>/ for repo-level instructions.
+const CanonicalGuidance = "AGENTS.md"
+
+// CanonicalScaffold is the starter content written to AGENTS.md on `halo init`
+// when no guidance file exists yet.
+const CanonicalScaffold = `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
+# Project instructions
+
+Write repo-specific guidance for your AI agents here.
+`
+
+// CanonicalManaged lists the root entries belonging to the canonical store.
+var CanonicalManaged = []string{"AGENTS.md", "AGENTS.override.md", ".agents"}
+
+// Projection maps a virtual mount path to a canonical path inside the store.
+// When the virtual path does not physically exist in the store, the mount
+// exposes the target path under the virtual name.
+type Projection struct {
+	Virtual string
+	Target  string
+}
+
+// Spec describes one client's executable, repo-local context surface, and
+// projections from the canonical store. GlobalSkills lists the home-relative
+// dirs the client loads user skills from; an empty list means halo doesn't
+// manage that client's skills.
 type Spec struct {
 	Kind         Kind
 	Executable   string
 	Managed      []string
-	ScaffoldName string
-	Scaffold     string
+	Projections  []Projection
 	GlobalSkills []string
 	GlobalFile   string
 	RulesFile    string
@@ -31,43 +53,24 @@ type Spec struct {
 
 var specs = map[Kind]Spec{
 	Claude: {
-		Kind:         Claude,
-		Executable:   "claude",
-		Managed:      []string{"CLAUDE.md", ".claude"},
-		ScaffoldName: "CLAUDE.md",
+		Kind:       Claude,
+		Executable: "claude",
+		Managed:    []string{"AGENTS.md", "AGENTS.override.md", ".agents", "CLAUDE.md", ".claude"},
+		Projections: []Projection{
+			{Virtual: "CLAUDE.md", Target: "AGENTS.md"},
+			{Virtual: ".claude/skills", Target: ".agents/skills"},
+		},
 		GlobalSkills: []string{".claude/skills"},
 		GlobalFile:   "skills-global.json",
 		RulesFile:    "skills-rules.json",
-		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
-# Project context
-
-Write repo-specific guidance for Claude here.
-`,
 	},
 	Codex: {
 		Kind:         Codex,
 		Executable:   "codex",
 		Managed:      []string{"AGENTS.md", "AGENTS.override.md", ".agents"},
-		ScaffoldName: "AGENTS.md",
 		GlobalSkills: []string{".agents/skills", ".codex/skills"},
 		GlobalFile:   "skills-global-codex.json",
 		RulesFile:    "skills-rules-codex.json",
-		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
-# Project instructions
-
-Write repo-specific guidance for Codex here.
-`,
-	},
-	Kimi: {
-		Kind:         Kimi,
-		Executable:   "kimi",
-		Managed:      []string{"AGENTS.md", ".kimi"},
-		ScaffoldName: "AGENTS.md",
-		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
-# Project instructions
-
-Write repo-specific guidance for Kimi here.
-`,
 	},
 }
 
@@ -90,9 +93,9 @@ func Parse(value string) (Kind, error) {
 }
 
 // All returns every supported agent in stable order.
-func All() []Kind { return []Kind{Claude, Codex, Kimi} }
+func All() []Kind { return []Kind{Claude, Codex} }
 
-// Selection expands the CLI selection claude|codex|kimi|all.
+// Selection expands the CLI selection claude|codex|all.
 func Selection(value string) ([]Kind, error) {
 	if value == "all" {
 		return All(), nil
@@ -105,13 +108,17 @@ func Selection(value string) ([]Kind, error) {
 }
 
 // Enabled decodes registry agent state. Missing state predates multi-agent
-// support and therefore means Claude-only.
+// support and therefore means Claude-only. Legacy "kimi" entries are ignored so
+// existing registries keep working after Kimi moved to `halo run -- kimi`.
 func Enabled(stored []string) ([]Kind, error) {
 	if len(stored) == 0 {
 		return []Kind{Claude}, nil
 	}
 	out := make([]Kind, 0, len(stored))
 	for _, value := range stored {
+		if value == "kimi" {
+			continue
+		}
 		kind, err := Parse(value)
 		if err != nil {
 			return nil, err
@@ -119,6 +126,9 @@ func Enabled(stored []string) ([]Kind, error) {
 		if !slices.Contains(out, kind) {
 			out = append(out, kind)
 		}
+	}
+	if len(out) == 0 {
+		return All(), nil
 	}
 	return out, nil
 }
@@ -159,6 +169,23 @@ func Managed(kinds []Kind) ([]string, error) {
 		for _, name := range spec.Managed {
 			if !slices.Contains(out, name) {
 				out = append(out, name)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Projections returns the de-duplicated virtual-to-canonical projections for kinds.
+func Projections(kinds []Kind) ([]Projection, error) {
+	var out []Projection
+	for _, kind := range kinds {
+		spec, err := Get(kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range spec.Projections {
+			if !slices.Contains(out, p) {
+				out = append(out, p)
 			}
 		}
 	}

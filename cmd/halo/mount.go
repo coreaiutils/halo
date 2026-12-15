@@ -28,7 +28,7 @@ func (MountCmd) Run() error {
 	if err := mount.EngineAvailable(); err != nil {
 		return err
 	}
-	if _, err := entryManaged(ctx.entry); err != nil {
+	if _, _, _, err := entrySurface(ctx.entry); err != nil {
 		return err
 	}
 	exe, err := os.Executable()
@@ -133,12 +133,12 @@ func (c *ServeCmd) Run() error {
 		ready.Close() // never leave fd 3 open: the parent's read must complete
 		ready = nil
 	}
-	managed, err := entryManaged(entry)
+	managed, mountProjs, _, err := entrySurface(entry)
 	if err != nil {
 		signal(fmt.Sprintf("err: %v\n", err))
 		return err
 	}
-	server, err := mount.Mount(entry.RealPath, entry.Store, entry.Mount, managed)
+	server, err := mount.Mount(entry.RealPath, entry.Store, entry.Mount, managed, mountProjs)
 	if err != nil {
 		signal(fmt.Sprintf("err: %v\n", err))
 		return err

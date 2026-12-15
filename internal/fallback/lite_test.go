@@ -16,7 +16,7 @@ func TestRunGenericAgentAndCleanup(t *testing.T) {
 	}
 	marker := filepath.Join(t.TempDir(), "cwd")
 	script := `test -L CLAUDE.md && test -L AGENTS.md && pwd > "$1"`
-	if err := Run(repo, store, managed, "sh", []string{"-c", script, "halo-test", marker}); err != nil {
+	if err := Run(repo, store, managed, nil, "sh", []string{"-c", script, "halo-test", marker}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(marker)
@@ -25,6 +25,35 @@ func TestRunGenericAgentAndCleanup(t *testing.T) {
 	}
 	if got := string(data); got != repo+"\n" {
 		t.Fatalf("child cwd = %q, want %q", got, repo+"\n")
+	}
+	for _, name := range managed {
+		if _, err := os.Lstat(filepath.Join(repo, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s link was not cleaned up: %v", name, err)
+		}
+	}
+}
+
+func TestRunProjectsRootAliasAndCleansUp(t *testing.T) {
+	repo, store := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(store, "AGENTS.md"), []byte("canonical"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	managed := []string{"AGENTS.md", "CLAUDE.md"}
+	projs := []Projection{
+		{Virtual: "CLAUDE.md", Target: "AGENTS.md"},
+		{Virtual: ".claude/skills", Target: ".agents/skills"},
+	}
+	out := filepath.Join(t.TempDir(), "content")
+	script := `test -L AGENTS.md && test -L CLAUDE.md && cat CLAUDE.md > "$1"`
+	if err := Run(repo, store, managed, projs, "sh", []string{"-c", script, "halo-test", out}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "canonical" {
+		t.Fatalf("projected CLAUDE.md content = %q, want canonical", data)
 	}
 	for _, name := range managed {
 		if _, err := os.Lstat(filepath.Join(repo, name)); !os.IsNotExist(err) {

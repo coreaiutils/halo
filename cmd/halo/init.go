@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alexrios/halo/internal/agents"
@@ -10,10 +13,10 @@ import (
 	"github.com/alexrios/halo/internal/store"
 )
 
-// InitCmd registers the current repo and moves the selected agent's context
-// surface into the store so the repo tree stays clean.
+// InitCmd registers the current repo and moves the canonical and enabled
+// agents' context surface into the store so the repo tree stays clean.
 type InitCmd struct {
-	Agent string `name:"agent" enum:"claude,codex,kimi,all" default:"claude" help:"Agent context to manage: claude, codex, kimi, or all."`
+	Agent string `name:"agent" enum:"claude,codex,all" default:"all" help:"Agent context to manage: claude, codex, or all."`
 }
 
 func (c *InitCmd) Run() error {
@@ -31,7 +34,7 @@ func (c *InitCmd) Run() error {
 
 	selection := c.Agent
 	if selection == "" {
-		selection = string(agents.Claude)
+		selection = "all"
 	}
 	selected, err := agents.Selection(selection)
 	if err != nil {
@@ -63,20 +66,33 @@ func (c *InitCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	var created []string
-	for _, kind := range selected {
-		spec, err := agents.Get(kind)
-		if err != nil {
-			return err
-		}
-		ok, err := store.Scaffold(storeDir, spec.Managed, spec.ScaffoldName, spec.Scaffold)
-		if err != nil {
-			return err
-		}
-		if ok {
-			created = append(created, spec.ScaffoldName)
+
+	// Canonicalize a newly-moved lone CLAUDE.md into AGENTS.md so the store has
+	// a single source of truth; Claude sees it via projection. If AGENTS.md
+	// already exists in the store, keep both without losing content.
+	promoted := false
+	if slices.Contains(moved, "CLAUDE.md") {
+		if _, err := os.Lstat(filepath.Join(storeDir, agents.CanonicalGuidance)); os.IsNotExist(err) {
+			if err := os.Rename(
+				filepath.Join(storeDir, "CLAUDE.md"),
+				filepath.Join(storeDir, agents.CanonicalGuidance),
+			); err != nil {
+				return fmt.Errorf("promote CLAUDE.md to %s: %w", agents.CanonicalGuidance, err)
+			}
+			promoted = true
 		}
 	}
+
+	created, err := store.Scaffold(
+		storeDir,
+		[]string{agents.CanonicalGuidance, "CLAUDE.md"},
+		agents.CanonicalGuidance,
+		agents.CanonicalScaffold,
+	)
+	if err != nil {
+		return err
+	}
+
 	allManaged, err := agents.Managed(merged)
 	if err != nil {
 		return err
@@ -111,14 +127,17 @@ func (c *InitCmd) Run() error {
 	if len(moved) > 0 {
 		fmt.Printf("  moved into store (now invisible in repo): %s\n", strings.Join(moved, ", "))
 	}
-	for _, name := range created {
-		fmt.Printf("  created starter %s (edit with `halo edit`)\n", name)
+	if promoted {
+		fmt.Printf("  normalized CLAUDE.md -> %s (Claude sees it via automatic projection)\n", agents.CanonicalGuidance)
+	}
+	if created {
+		fmt.Printf("  created starter %s (edit with `halo edit`)\n", agents.CanonicalGuidance)
 	}
 	fmt.Printf("  agents: %s\n", strings.Join(agents.Strings(merged), ", "))
 	var cmds []string
 	for _, kind := range merged {
 		cmds = append(cmds, fmt.Sprintf("`halo %s`", kind))
 	}
-	fmt.Printf("Next: %s to work with the context mounted.\n", strings.Join(cmds, ", "))
+	fmt.Printf("Next: %s (or `halo run <cmd>`) to work with the context mounted.\n", strings.Join(cmds, ", "))
 	return nil
 }

@@ -41,7 +41,7 @@ Each entry contains:
 | `real_path` | Canonical absolute repository path. |
 | `store` | Absolute context store path. |
 | `mount` | Absolute union mountpoint. |
-| `agents` | Enabled values in stable `claude`, `codex`, `kimi` order. |
+| `agents` | Enabled values in stable `claude`, `codex` order. |
 
 The `agents` field is backward-compatible: a missing or empty value means a
 legacy Claude-only registration. Registry writes use a unique temporary file
@@ -49,11 +49,10 @@ and rename; read-modify-write updates hold `registry.lock`.
 
 ## Managed paths
 
-| Agent | Store-backed paths |
-|---|---|
-| Claude | `CLAUDE.md`, `.claude/` |
-| Codex | root `AGENTS.md`, root `AGENTS.override.md`, `.agents/` |
-| Kimi | root `AGENTS.md`, `.kimi/` |
+| Agent | Store-backed paths | Virtual projections |
+|---|---|---|
+| Claude | `AGENTS.md`, `AGENTS.override.md`, `.agents/`, `CLAUDE.md`, `.claude/` | `CLAUDE.md` → `AGENTS.md`, `.claude/skills` → `.agents/skills` |
+| Codex | root `AGENTS.md`, root `AGENTS.override.md`, `.agents/` | — |
 
 Nested `AGENTS.md` and project `.codex/` remain in the repository. Enabled
 managed names are appended idempotently to `.git/info/exclude` for standard Git

@@ -10,24 +10,36 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
+// Projection maps a virtual repo-relative path to a canonical store-relative
+// path. Top-level projections (e.g. CLAUDE.md -> AGENTS.md) are materialized
+// as symlinks into the store; nested projections (e.g. .claude/skills) require
+// FUSE and are skipped with a warning.
+type Projection struct {
+	Virtual string
+	Target  string
+}
+
 // Run reconciles any leftover halo symlinks, links the store's managed files
-// into repoDir, runs executable there, then removes the links. Leftovers from
-// a crashed prior run are cleaned up on the next invocation.
-func Run(repoDir, storeDir string, managed []string, executable string, args []string) error {
+// and root projections into repoDir, runs executable there, then removes the
+// links. Leftovers from a crashed prior run are cleaned up on the next run.
+func Run(repoDir, storeDir string, managed []string, projections []Projection, executable string, args []string) error {
+	cleanNames := cleanupNames(managed, projections)
 	// A stale-link cleanup failure on startup is a warning, not a fatal error:
 	// link() below refuses to clobber and so will surface any genuine conflict,
 	// and aborting here would block the user from running the agent at all.
-	if err := reconcile(repoDir, storeDir, managed); err != nil { // clear stale links from a prior crash
+	if err := reconcile(repoDir, storeDir, cleanNames); err != nil { // clear stale links from a prior crash
 		fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", err)
 	}
 
 	fmt.Fprintln(os.Stderr, "halo: --lite mode — AI files are VISIBLE in the repo while this session runs")
 
-	linked, err := link(repoDir, storeDir, managed)
+	linked, err := link(repoDir, storeDir, managed, projections)
 	if err != nil {
-		if rerr := reconcile(repoDir, storeDir, managed); rerr != nil {
+		if rerr := reconcile(repoDir, storeDir, cleanNames); rerr != nil {
 			fmt.Fprintf(os.Stderr, "halo: cleanup: %v\n", rerr)
 		}
 		return err
@@ -50,9 +62,19 @@ func Run(repoDir, storeDir string, managed []string, executable string, args []s
 	return cmd.Run()
 }
 
-// link symlinks each managed store entry into the repo, skipping any name that
-// already exists as a real file (never clobber the user's content).
-func link(repoDir, storeDir string, managed []string) ([]string, error) {
+func cleanupNames(managed []string, projections []Projection) []string {
+	names := slices.Clone(managed)
+	for _, p := range projections {
+		if !strings.Contains(p.Virtual, "/") && !slices.Contains(names, p.Virtual) {
+			names = append(names, p.Virtual)
+		}
+	}
+	return names
+}
+
+// link symlinks each managed store entry and active root projection into the
+// repo, refusing to clobber any existing entry in the repo.
+func link(repoDir, storeDir string, managed []string, projections []Projection) ([]string, error) {
 	var linked []string
 	for _, name := range managed {
 		src := filepath.Join(storeDir, name)
@@ -68,14 +90,39 @@ func link(repoDir, storeDir string, managed []string) ([]string, error) {
 		}
 		linked = append(linked, name)
 	}
+	for _, p := range projections {
+		if strings.Contains(p.Virtual, "/") {
+			if _, err := os.Lstat(filepath.Join(storeDir, filepath.FromSlash(p.Virtual))); err != nil {
+				if _, err := os.Lstat(filepath.Join(storeDir, filepath.FromSlash(p.Target))); err == nil {
+					fmt.Fprintf(os.Stderr, "halo: --lite mode skips nested projection %s -> %s (use FUSE for full projection)\n", p.Virtual, p.Target)
+				}
+			}
+			continue
+		}
+		if slices.Contains(linked, p.Virtual) {
+			continue // physical store entry already linked
+		}
+		src := filepath.Join(storeDir, filepath.FromSlash(p.Target))
+		if _, err := os.Lstat(src); err != nil {
+			continue // canonical target does not exist in store
+		}
+		dst := filepath.Join(repoDir, p.Virtual)
+		if _, err := os.Lstat(dst); err == nil {
+			return linked, fmt.Errorf("%q already exists in repo; refusing to overwrite", p.Virtual)
+		}
+		if err := os.Symlink(src, dst); err != nil {
+			return linked, err
+		}
+		linked = append(linked, p.Virtual)
+	}
 	return linked, nil
 }
 
 // reconcile removes any managed-name entries in the repo that are halo symlinks
 // (i.e. point into the store), tolerating leftovers from a crashed run.
-func reconcile(repoDir, storeDir string, managed []string) error {
+func reconcile(repoDir, storeDir string, names []string) error {
 	var errs error
-	for _, name := range managed {
+	for _, name := range names {
 		errs = errors.Join(errs, removeIfOurLink(filepath.Join(repoDir, name), storeDir))
 	}
 	return errs
@@ -106,16 +153,6 @@ func removeIfOurLink(path, storeDir string) error {
 		return nil
 	}
 
-	// The lexical check (filepath.Rel + IsLocal on the raw target) is unsafe: a
-	// target like storeRoot/intermediate/foo is judged "inside" even when
-	// intermediate is itself a symlink escaping the store. Canonicalize the
-	// target's PARENT directory (resolving every directory component) but do NOT
-	// dereference the final element: a genuine halo link points AT storeRoot/<name>,
-	// and whether that store entry is itself a symlink is irrelevant to ownership
-	// (following it would wrongly keep a real halo link). Resolving the parent
-	// still catches an escaping intermediate symlink, and Join+contains on the base
-	// rejects a target that escapes via its final element (e.g. storeRoot/..). This
-	// also handles a dangling link left after the store file was deleted.
 	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
 	if err != nil {
 		return nil // no trustworthy boundary; leave unknown links alone

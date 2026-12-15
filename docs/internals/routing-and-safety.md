@@ -12,9 +12,10 @@ anyone modifying the mount.
 For an **existing** path, halo checks the store branch first, then the repo:
 
 ```
-store/<rel>   exists? → use it
-repo/<rel>    exists? → use it
-otherwise             → ENOENT
+store/<rel>        exists? → use it
+projected(rel)     active? → use store/<target> (e.g. CLAUDE.md → AGENTS.md)
+repo/<rel>         exists? → use it
+otherwise                  → ENOENT
 ```
 
 Store-first means the AI files always win, and everything else falls through to
@@ -26,10 +27,9 @@ A **new** entry is created in the branch that owns its **visible parent
 directory**:
 
 - At the **root**, an enabled agent's managed name goes to the **store**:
-  `CLAUDE.md`/`.claude` for Claude,
-  `AGENTS.md`/`AGENTS.override.md`/`.agents` for Codex, and
-  `AGENTS.md`/`.kimi` for Kimi. Any other new top-level entry goes to the
-  **repo** (the shared root prefers the repo).
+  `AGENTS.md`/`AGENTS.override.md`/`.agents` (canonical) plus
+  `CLAUDE.md`/`.claude` when Claude is enabled. Any other new top-level entry
+  goes to the **repo** (the shared root prefers the repo).
 - Below the root, halo resolves the parent and creates in whichever branch
   actually owns it. Because resolution is store-first, a store directory that
   *shadows* a same-named repo directory (e.g. a store `.claude` over a repo

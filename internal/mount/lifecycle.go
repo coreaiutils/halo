@@ -47,7 +47,7 @@ const mountTimeout = 10 * time.Second
 // Mount mounts the union of repo+store at mountpoint and starts serving in the
 // background. The returned server is live; call server.Unmount() to tear it
 // down or server.Wait() to block until it is unmounted.
-func Mount(repo, store, mountpoint string, managed []string) (*fuse.Server, error) {
+func Mount(repo, store, mountpoint string, managed []string, projections []Projection) (*fuse.Server, error) {
 	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func Mount(repo, store, mountpoint string, managed []string) (*fuse.Server, erro
 	// Buffered so the goroutine can always send and exit even after we time out.
 	done := make(chan result, 1)
 	go func() {
-		server, err := fs.Mount(mountpoint, NewRoot(repo, store, managed), opts)
+		server, err := fs.Mount(mountpoint, NewRoot(repo, store, managed, projections), opts)
 		done <- result{server, err}
 	}()
 

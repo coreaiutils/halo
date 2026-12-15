@@ -1,5 +1,5 @@
 // Command halo keeps AI-agent context files out of the repo entirely, storing
-// them under ~/.halo and presenting them through a FUSE union mount.
+// them canonically under ~/.halo and presenting them through a FUSE union mount.
 package main
 
 import (
@@ -9,10 +9,10 @@ import (
 // CLI is the halo command tree. Each subcommand lives in its own file and
 // implements a Run() method that kong dispatches to.
 type CLI struct {
-	Init   InitCmd   `cmd:"" help:"Register the current repo and enable Claude, Codex, Kimi, or all."`
+	Init   InitCmd   `cmd:"" help:"Register the current repo with canonical context (AGENTS.md / .agents)."`
 	Claude ClaudeCmd `cmd:"" help:"Mount the union and launch claude inside it."`
 	Codex  CodexCmd  `cmd:"" help:"Mount the union and launch codex inside it."`
-	Kimi   KimiCmd   `cmd:"" help:"Mount the union and launch kimi inside it."`
+	Run    RunCmd    `cmd:"" help:"Mount the union and launch any CLI agent or command inside it."`
 	Mount  MountCmd  `cmd:"" help:"Mount the union and leave it running (detached)."`
 	Umount UmountCmd `cmd:"" aliases:"unmount" help:"Tear down the current repo's mount."`
 	Edit   EditCmd   `cmd:"" help:"Open the current repo's AI-context store in $EDITOR."`
@@ -26,7 +26,7 @@ func main() {
 	cli := &CLI{}
 	ctx := kong.Parse(cli,
 		kong.Name("halo"),
-		kong.Description("invisible AI context for Claude Code, Codex, and Kimi"),
+		kong.Description("invisible canonical AI context (AGENTS.md / .agents) for Claude Code, Codex, and any CLI agent"),
 		kong.UsageOnError(),
 	)
 	ctx.FatalIfErrorf(ctx.Run())

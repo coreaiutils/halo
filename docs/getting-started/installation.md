@@ -13,8 +13,8 @@ description: Install halo and its FUSE dependency.
   - Without a FUSE engine you can still use [`--lite` mode](../how-it-works/store-and-lite-mode.md),
     which uses symlinks instead.
 - **Go** to build from source (the version is pinned in `mise.toml`).
-- **The agent CLI you use** on your `PATH`: `claude`, `codex`, `kimi`, or any
-  combination.
+- **The agent CLI you use** on your `PATH`: `claude`, `codex`, or any
+  `AGENTS.md`-compatible CLI (launched via `halo run`).
 
 Run [`halo doctor`](../reference/cli-commands.md#halo-doctor) at any time to
 check the FUSE engine, all agent executables, and per-repo health.
@@ -58,6 +58,6 @@ The default build output for `mise run install` is `~/.local/bin/halo`
 halo doctor
 ```
 
-This reports whether a FUSE engine is available, whether `claude`, `codex`,
-and `kimi` are on your `PATH`, and the health of registered repos. If FUSE is
+This reports whether a FUSE engine is available, whether `claude` and `codex`
+are on your `PATH`, and the health of registered repos. If FUSE is
 not available, halo will tell you `--lite` still works.

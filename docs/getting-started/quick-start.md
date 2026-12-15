@@ -8,28 +8,27 @@ Enable one agent or both:
 ```sh
 cd ~/dev/labs/foo
 
-halo init --agent all  # move every agent's root context into the store
+halo init              # register repo with canonical AGENTS.md (enables claude + codex)
 halo edit              # edit the store in $EDITOR
-halo claude            # launch Claude in the union view
+halo claude            # launch Claude in the union view (CLAUDE.md projected from AGENTS.md)
 halo codex             # or launch Codex in the same view
-halo kimi              # or launch Kimi in the same view
+halo run -- kimi       # or launch any other AGENTS.md-compatible CLI
 ```
 
-`halo init` defaults to `--agent claude` for compatibility. To add another agent
-to an existing registration, run `halo init --agent codex` or
-`halo init --agent kimi`; halo preserves the already-enabled context and records
-all selected agents.
+`halo init` defaults to `--agent all` (Claude + Codex) and creates a single
+canonical `AGENTS.md` starter. If your repo already has a lone `CLAUDE.md`,
+`halo init` moves and normalizes it to `store/AGENTS.md` automatically so there
+is only one file to maintain.
 
 When the launched agent exits, the mount is torn down automatically and the
 real repo remains untouched.
 
 ## What initialization manages
 
-| Agent | Managed root paths | Starter |
+| Agent | Managed root paths | Projections |
 |---|---|---|
-| Claude | `CLAUDE.md`, `.claude/` | `CLAUDE.md` |
-| Codex | `AGENTS.md`, `AGENTS.override.md`, `.agents/` | `AGENTS.md` |
-| Kimi | `AGENTS.md`, `.kimi/` | `AGENTS.md` |
+| Claude | `AGENTS.md`, `AGENTS.override.md`, `.agents/`, `CLAUDE.md`, `.claude/` | `CLAUDE.md` → `AGENTS.md`, `.claude/skills` → `.agents/skills` |
+| Codex | `AGENTS.md`, `AGENTS.override.md`, `.agents/` | — (native canonical) |
 
 Existing managed paths are moved into the store only after the entire selected
 set passes collision and symlink preflight. The names are also added
@@ -48,17 +47,16 @@ documentation for the underlying conventions:
 
 - Claude Code: [CLAUDE.md](https://docs.anthropic.com/en/docs/claude-code/claude-md)
 - Codex: [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
-- Kimi: [AGENTS.md](https://moonshotai.github.io/kimi-cli/en/guides/getting-started.html)
 
 ## Launch behavior
 
-`halo claude`, `halo codex`, and `halo kimi` set the child process working
+`halo claude`, `halo codex`, and `halo run` set the child process working
 directory to the union mount and pass trailing arguments through verbatim:
 
 ```sh
 halo claude -- --resume
 halo codex -- --full-auto
-halo kimi -- --agent okabe
+halo run -- kimi --agent okabe
 ```
 
 All commands try FUSE first, automatically fall back to `--lite`, and accept

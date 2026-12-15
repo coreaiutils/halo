@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/alexrios/halo/internal/agents"
+	"github.com/alexrios/halo/internal/fallback"
+	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/registry"
 )
 
@@ -73,10 +75,24 @@ func entryAgents(entry registry.Entry) ([]agents.Kind, error) {
 	return kinds, nil
 }
 
-func entryManaged(entry registry.Entry) ([]string, error) {
+func entrySurface(entry registry.Entry) (managed []string, mountProjs []mount.Projection, liteProjs []fallback.Projection, err error) {
 	kinds, err := entryAgents(entry)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	return agents.Managed(kinds)
+	managed, err = agents.Managed(kinds)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	projs, err := agents.Projections(kinds)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	mountProjs = make([]mount.Projection, len(projs))
+	liteProjs = make([]fallback.Projection, len(projs))
+	for i, p := range projs {
+		mountProjs[i] = mount.Projection{Virtual: p.Virtual, Target: p.Target}
+		liteProjs[i] = fallback.Projection{Virtual: p.Virtual, Target: p.Target}
+	}
+	return managed, mountProjs, liteProjs, nil
 }

@@ -4,17 +4,13 @@
 // The union has two backing branches:
 //
 //	repo  — the real repository (read/write passthrough)
-//	store — the AI-context store holding enabled agents' context files
+//	store — the AI-context store holding canonical context files (AGENTS.md, .agents/)
 //
-// Resolution of an EXISTING path prefers the store, so the AI files (which live
-// only in the store) win. Creation of a NEW entry is path-preserving: it lands
-// in whichever branch already owns the parent directory, preferring the repo at
-// shared directories (e.g. the root). The net effect, with no copy-back daemon:
-//
-//	edit src/main.go            -> repo   (parent src/ exists only in repo)
-//	edit managed guidance       -> store  (lives only in store)
-//	new  managed-dir/child      -> store  (parent exists only in store)
-//	new  top-level file         -> repo   (root resolves repo-first)
+// Resolution of an EXISTING path prefers the store, then active virtual
+// projections into the store (e.g. CLAUDE.md -> AGENTS.md, .claude/skills ->
+// .agents/skills), then the repo. Creation of a NEW entry is path-preserving:
+// it lands in whichever branch already owns the parent directory, preferring
+// the repo at shared directories (e.g. the root) except for managed names.
 package mount
 
 import (
@@ -22,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -29,19 +26,125 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// uroot holds the two backing branch roots shared by every node in the mount.
-type uroot struct {
-	repo    string
-	store   string
-	managed []string
+// Projection maps a virtual mount-relative path (slash-separated, e.g.
+// "CLAUDE.md" or ".claude/skills") to a canonical store-relative path (e.g.
+// "AGENTS.md" or ".agents/skills"). A projection is active when the virtual
+// path does not physically exist in the store and the target path does.
+type Projection struct {
+	Virtual string
+	Target  string
 }
 
-// resolve returns the backing absolute path for an existing rel path, store
-// first so AI files win, then repo.
+// uroot holds the two backing branch roots shared by every node in the mount.
+type uroot struct {
+	repo        string
+	store       string
+	managed     []string
+	projections []Projection
+}
+
+// projectionActive reports whether p should be synthesized: its virtual path
+// must not be shadowed by a real store entry, and its canonical target must
+// exist in the store.
+func (r *uroot) projectionActive(p Projection) bool {
+	if _, err := os.Lstat(filepath.Join(r.store, filepath.FromSlash(p.Virtual))); err == nil {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(r.store, filepath.FromSlash(p.Target)))
+	return err == nil
+}
+
+// mapProjected translates a mount-relative path through active projections.
+// exact is true when rel is the projection root itself (e.g. "CLAUDE.md" or
+// ".claude/skills"), false when it is a descendant inside a projected dir.
+func (r *uroot) mapProjected(rel string) (storeRel string, exact, ok bool) {
+	norm := filepath.ToSlash(rel)
+	for _, p := range r.projections {
+		if !r.projectionActive(p) {
+			continue
+		}
+		if norm == p.Virtual {
+			return filepath.FromSlash(p.Target), true, true
+		}
+		if rest, found := strings.CutPrefix(norm, p.Virtual+"/"); found {
+			return filepath.Join(filepath.FromSlash(p.Target), filepath.FromSlash(rest)), false, true
+		}
+	}
+	return "", false, false
+}
+
+// isVirtualDir reports whether rel is a synthetic intermediate parent directory
+// required by an active projection (e.g. ".claude" when ".claude/skills" is
+// active and store/.claude does not exist physically).
+func (r *uroot) isVirtualDir(rel string) bool {
+	if rel == "" {
+		return false
+	}
+	if _, err := os.Lstat(filepath.Join(r.store, rel)); err == nil {
+		return false
+	}
+	prefix := filepath.ToSlash(rel) + "/"
+	for _, p := range r.projections {
+		if r.projectionActive(p) && strings.HasPrefix(p.Virtual, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// virtualChildren returns synthetic direct child entries that active
+// projections contribute under parentRel.
+func (r *uroot) virtualChildren(parentRel string) []fuse.DirEntry {
+	var out []fuse.DirEntry
+	seen := map[string]bool{}
+	parentNorm := filepath.ToSlash(parentRel)
+
+	for _, p := range r.projections {
+		if !r.projectionActive(p) {
+			continue
+		}
+		var rest string
+		if parentNorm == "" {
+			rest = p.Virtual
+		} else {
+			var found bool
+			rest, found = strings.CutPrefix(p.Virtual, parentNorm+"/")
+			if !found {
+				continue
+			}
+		}
+		name, after, hasSlash := strings.Cut(rest, "/")
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		var mode uint32
+		if hasSlash || after != "" {
+			mode = syscall.S_IFDIR
+		} else {
+			fi, err := os.Lstat(filepath.Join(r.store, filepath.FromSlash(p.Target)))
+			if err != nil {
+				continue
+			}
+			mode = fileModeType(fi.Mode())
+		}
+		out = append(out, fuse.DirEntry{Name: name, Mode: mode})
+	}
+	return out
+}
+
+// resolve returns the backing absolute path for an existing rel path: physical
+// store first, then active projection into the store, then repo.
 func (r *uroot) resolve(rel string) (abs string, ok bool) {
 	s := filepath.Join(r.store, rel)
 	if _, err := os.Lstat(s); err == nil {
 		return s, true
+	}
+	if targetRel, _, mapped := r.mapProjected(rel); mapped {
+		ps := filepath.Join(r.store, targetRel)
+		if _, err := os.Lstat(ps); err == nil {
+			return ps, true
+		}
 	}
 	p := filepath.Join(r.repo, rel)
 	if _, err := os.Lstat(p); err == nil {
@@ -68,21 +171,17 @@ func (r *uroot) createBranch(parentRel string) string {
 // prefer the repo.
 //
 // Below the root we route to whichever branch owns the VISIBLE parent, i.e. the
-// one resolve() shows. This matters when both branches hold the parent dir:
-// resolve() surfaces the store dir, so its new children must land there too.
-// Routing by mere repo presence
-// (as createBranch does) would write them into the hidden repo dir, leaking
-// managed content into the repo. resolve() reports the store branch first, so
-// withinBranch(abs, store) tells us which branch is actually visible.
-//
-// If the parent doesn't resolve at all (can't happen via FUSE, since Lookup
-// gates child ops on an existing parent) we keep prior behavior via createBranch.
+// one resolve() shows (including virtual projection directories, which belong
+// to the store).
 func (r *uroot) branchFor(parentRel, name string) string {
 	if parentRel == "" {
 		if slices.Contains(r.managed, name) {
 			return r.store
 		}
 		return r.createBranch(parentRel) // shared root prefers repo
+	}
+	if r.isVirtualDir(parentRel) {
+		return r.store
 	}
 	abs, ok := r.resolve(parentRel)
 	if !ok {
@@ -94,6 +193,28 @@ func (r *uroot) branchFor(parentRel, name string) string {
 	return r.repo
 }
 
+// resolveCreate returns the backing absolute path for creating name under
+// parentRel, mapping through active projections and reporting whether the
+// backing parent directory may need to be materialized (for virtual dirs).
+func (r *uroot) resolveCreate(parentRel, name string) (abs string, materializeParent bool) {
+	rel := filepath.Join(parentRel, name)
+	if targetRel, _, ok := r.mapProjected(rel); ok {
+		return filepath.Join(r.store, targetRel), false
+	}
+	branch := r.branchFor(parentRel, name)
+	return filepath.Join(branch, rel), branch == r.store && r.isVirtualDir(parentRel)
+}
+
+// virtualDirStat synthesizes a directory Stat_t for a virtual intermediate dir
+// by borrowing ownership and timestamps from the store root.
+func (r *uroot) virtualDirStat(st *syscall.Stat_t) error {
+	if err := syscall.Lstat(r.store, st); err != nil {
+		return err
+	}
+	st.Mode = (st.Mode &^ syscall.S_IFMT) | syscall.S_IFDIR
+	return nil
+}
+
 // node is one inode in the union, identified by its path relative to the mount
 // root ("" is the root).
 type node struct {
@@ -103,8 +224,13 @@ type node struct {
 }
 
 // NewRoot builds the union root node for the given repo and store directories.
-func NewRoot(repo, store string, managed []string) fs.InodeEmbedder {
-	return &node{root: &uroot{repo: repo, store: store, managed: managed}}
+func NewRoot(repo, store string, managed []string, projections []Projection) fs.InodeEmbedder {
+	return &node{root: &uroot{
+		repo:        repo,
+		store:       store,
+		managed:     managed,
+		projections: projections,
+	}}
 }
 
 func (n *node) child(name string) string { return filepath.Join(n.rel, name) }
@@ -127,15 +253,30 @@ var (
 
 func typeBits(mode uint32) uint32 { return mode & syscall.S_IFMT }
 
+func fileModeType(m os.FileMode) uint32 {
+	switch {
+	case m.IsDir():
+		return syscall.S_IFDIR
+	case m&os.ModeSymlink != 0:
+		return syscall.S_IFLNK
+	default:
+		return syscall.S_IFREG
+	}
+}
+
 func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	rel := n.child(name)
-	abs, ok := n.root.resolve(rel)
-	if !ok {
-		return nil, syscall.ENOENT
-	}
 	var st syscall.Stat_t
-	if err := syscall.Lstat(abs, &st); err != nil {
-		return nil, fs.ToErrno(err)
+	if abs, ok := n.root.resolve(rel); ok {
+		if err := syscall.Lstat(abs, &st); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+	} else if n.root.isVirtualDir(rel) {
+		if err := n.root.virtualDirStat(&st); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+	} else {
+		return nil, syscall.ENOENT
 	}
 	out.Attr.FromStat(&st)
 	child := &node{root: n.root, rel: rel}
@@ -145,6 +286,20 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	seen := map[string]bool{}
 	var entries []fuse.DirEntry
+
+	// If this directory itself is a projected path (e.g. .claude/skills ->
+	// .agents/skills), list directly from the canonical store target.
+	if targetRel, _, mapped := n.root.mapProjected(n.rel); mapped {
+		des, err := os.ReadDir(filepath.Join(n.root.store, targetRel))
+		if err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		for _, de := range des {
+			entries = append(entries, fuse.DirEntry{Name: de.Name(), Mode: direntType(de)})
+		}
+		return fs.NewListDirStream(entries), 0
+	}
+
 	// Store first so its entries win on name collisions, matching resolve().
 	for _, base := range []string{n.root.store, n.root.repo} {
 		des, err := os.ReadDir(filepath.Join(base, n.rel))
@@ -164,28 +319,32 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			entries = append(entries, fuse.DirEntry{Name: de.Name(), Mode: direntType(de)})
 		}
 	}
+	for _, ve := range n.root.virtualChildren(n.rel) {
+		if seen[ve.Name] {
+			continue
+		}
+		seen[ve.Name] = true
+		entries = append(entries, ve)
+	}
 	return fs.NewListDirStream(entries), 0
 }
 
 func direntType(de os.DirEntry) uint32 {
-	switch t := de.Type(); {
-	case t.IsDir():
-		return syscall.S_IFDIR
-	case t&os.ModeSymlink != 0:
-		return syscall.S_IFLNK
-	default:
-		return syscall.S_IFREG
-	}
+	return fileModeType(de.Type())
 }
 
 func (n *node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	abs, ok := n.root.resolve(n.rel)
-	if !ok {
-		return syscall.ENOENT
-	}
 	var st syscall.Stat_t
-	if err := syscall.Lstat(abs, &st); err != nil {
-		return fs.ToErrno(err)
+	if abs, ok := n.root.resolve(n.rel); ok {
+		if err := syscall.Lstat(abs, &st); err != nil {
+			return fs.ToErrno(err)
+		}
+	} else if n.root.isVirtualDir(n.rel) {
+		if err := n.root.virtualDirStat(&st); err != nil {
+			return fs.ToErrno(err)
+		}
+	} else {
+		return syscall.ENOENT
 	}
 	out.FromStat(&st)
 	return 0
@@ -194,6 +353,14 @@ func (n *node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) 
 func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	abs, ok := n.root.resolve(n.rel)
 	if !ok {
+		if n.root.isVirtualDir(n.rel) {
+			var st syscall.Stat_t
+			if err := n.root.virtualDirStat(&st); err != nil {
+				return fs.ToErrno(err)
+			}
+			out.FromStat(&st)
+			return 0
+		}
 		return syscall.ENOENT
 	}
 	if sz, set := in.GetSize(); set {
@@ -264,8 +431,12 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 
 func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	rel := n.child(name)
-	branch := n.root.branchFor(n.rel, name)
-	abs := filepath.Join(branch, rel)
+	abs, materialize := n.root.resolveCreate(n.rel, name)
+	if materialize {
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return nil, nil, 0, fs.ToErrno(err)
+		}
+	}
 	fd, err := syscall.Open(abs, int(flags)|os.O_CREATE, mode)
 	if err != nil {
 		return nil, nil, 0, fs.ToErrno(err)
@@ -283,7 +454,12 @@ func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint3
 
 func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	rel := n.child(name)
-	abs := filepath.Join(n.root.branchFor(n.rel, name), rel)
+	abs, materialize := n.root.resolveCreate(n.rel, name)
+	if materialize {
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+	}
 	if err := os.Mkdir(abs, os.FileMode(mode)); err != nil {
 		return nil, fs.ToErrno(err)
 	}
@@ -296,14 +472,15 @@ func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.En
 	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))}), 0
 }
 
-// Unlink deletes the visible entry without an overlay whiteout. With a managed
-// name shadowed in both branches, removing the store copy would reveal the repo
-// copy underneath. halo accepts this: managed names are assumed to live only in
-// the store (enforced at `halo init` by store.MoveIn's refusal to clobber an
-// existing repo copy), so in normal use no shadowed repo copy exists to reveal.
-// Whiteouts are therefore intentionally not implemented.
+// Unlink deletes the visible entry without an overlay whiteout. Deleting a
+// virtual projection root (e.g. CLAUDE.md projected from AGENTS.md) is refused
+// with EPERM so the canonical target is never removed accidentally.
 func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
-	abs, ok := n.root.resolve(n.child(name))
+	rel := n.child(name)
+	if _, exact, ok := n.root.mapProjected(rel); ok && exact {
+		return syscall.EPERM
+	}
+	abs, ok := n.root.resolve(rel)
 	if !ok {
 		return syscall.ENOENT
 	}
@@ -311,7 +488,14 @@ func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
-	abs, ok := n.root.resolve(n.child(name))
+	rel := n.child(name)
+	if _, exact, ok := n.root.mapProjected(rel); ok && exact {
+		return syscall.EPERM
+	}
+	if n.root.isVirtualDir(rel) {
+		return syscall.ENOTEMPTY
+	}
+	abs, ok := n.root.resolve(rel)
 	if !ok {
 		return syscall.ENOENT
 	}
@@ -324,7 +508,14 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 	if flags != 0 {
 		return syscall.EINVAL
 	}
-	src, ok := n.root.resolve(n.child(name))
+	srcRel := n.child(name)
+	if _, exact, ok := n.root.mapProjected(srcRel); ok && exact {
+		return syscall.EPERM
+	}
+	if n.root.isVirtualDir(srcRel) {
+		return syscall.EPERM
+	}
+	src, ok := n.root.resolve(srcRel)
 	if !ok {
 		return syscall.ENOENT
 	}
@@ -332,42 +523,43 @@ func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedd
 	if !ok {
 		return syscall.EXDEV
 	}
-	dstBranch, errno := n.root.renameDstBranch(src, np.rel, newName)
+	dst, materialize, errno := n.root.renameDst(src, np.rel, newName)
 	if errno != 0 {
 		return errno
 	}
-	dst := filepath.Join(dstBranch, np.child(newName))
+	if materialize {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
 	return fs.ToErrno(syscall.Rename(src, dst))
 }
 
-// renameDstBranch picks the branch the rename destination must land in, given
-// the source's backing path and the destination's parent dir and name.
-//
-// If a visible destination already exists, the rename must target the branch
-// that owns it (so we never write a hidden shadow over the store's managed
-// file); a cross-branch overwrite is refused with EXDEV. If the destination is
-// new, route it with branchFor. Either way the result must stay within the
-// source's branch, preserving the no-cross-branch-relocation invariant.
-func (r *uroot) renameDstBranch(src, dstParentRel, newName string) (string, syscall.Errno) {
+// renameDst picks the destination path for a rename, keeping renames strictly
+// inside the source's branch (no cross-branch relocation).
+func (r *uroot) renameDst(src, dstParentRel, newName string) (dst string, materialize bool, errno syscall.Errno) {
+	dstRel := filepath.Join(dstParentRel, newName)
+	if targetRel, _, ok := r.mapProjected(dstRel); ok {
+		if !withinBranch(src, r.store) {
+			return "", false, syscall.EXDEV
+		}
+		return filepath.Join(r.store, targetRel), false, 0
+	}
 	var dstBranch string
-	if vis, ok := r.resolve(filepath.Join(dstParentRel, newName)); ok {
-		// Overwrite: the destination branch is whichever branch owns the visible
-		// file. resolve() returns a path under exactly one of the two roots.
-		switch {
-		case withinBranch(vis, r.store):
+	if vis, ok := r.resolve(dstRel); ok {
+		if withinBranch(vis, r.store) {
 			dstBranch = r.store
-		default:
+		} else {
 			dstBranch = r.repo
 		}
 	} else {
 		dstBranch = r.branchFor(dstParentRel, newName)
+		materialize = dstBranch == r.store && r.isVirtualDir(dstParentRel)
 	}
-	// Cross-branch renames would silently relocate content between the repo and
-	// the store; refuse them rather than corrupt the separation.
 	if !withinBranch(src, dstBranch) {
-		return "", syscall.EXDEV
+		return "", false, syscall.EXDEV
 	}
-	return dstBranch, 0
+	return filepath.Join(dstBranch, dstRel), materialize, 0
 }
 
 func withinBranch(abs, branch string) bool {
@@ -389,7 +581,12 @@ func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 
 func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	rel := n.child(name)
-	abs := filepath.Join(n.root.branchFor(n.rel, name), rel)
+	abs, materialize := n.root.resolveCreate(n.rel, name)
+	if materialize {
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			return nil, fs.ToErrno(err)
+		}
+	}
 	if err := os.Symlink(target, abs); err != nil {
 		return nil, fs.ToErrno(err)
 	}

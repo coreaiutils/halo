@@ -39,15 +39,26 @@ func (c *CodexCmd) Run() error {
 	return runAgent(agents.Codex, c.Lite, c.FuseOnly, c.Args)
 }
 
-// KimiCmd mounts the union and launches Kimi inside it.
-type KimiCmd struct {
+// RunCmd mounts the union and launches an arbitrary command inside it, useful
+// for any AGENTS.md-compatible CLI agent (e.g. kimi, amp, opencode) without
+// requiring a dedicated halo subcommand.
+type RunCmd struct {
 	Lite     bool     `xor:"engine" help:"no-FUSE fallback (files visible during session)."`
 	FuseOnly bool     `name:"fuse-only" xor:"engine" help:"require the FUSE mount; abort instead of falling back to --lite."`
-	Args     []string `arg:"" optional:"" passthrough:"" help:"arguments passed through to kimi."`
+	Command  string   `arg:"" help:"executable to run inside the mounted repo."`
+	Args     []string `arg:"" optional:"" passthrough:"" help:"arguments passed through to the command."`
 }
 
-func (c *KimiCmd) Run() error {
-	return runAgent(agents.Kimi, c.Lite, c.FuseOnly, c.Args)
+func (c *RunCmd) Run() error {
+	ctx, err := load()
+	if err != nil {
+		return err
+	}
+	managed, mountProjs, liteProjs, err := entrySurface(ctx.entry)
+	if err != nil {
+		return err
+	}
+	return runInMount(ctx, managed, mountProjs, liteProjs, c.Lite, c.FuseOnly, c.Command, c.Args)
 }
 
 func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
@@ -66,7 +77,7 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 	if err != nil {
 		return err
 	}
-	managed, err := agents.Managed(enabled)
+	managed, mountProjs, liteProjs, err := entrySurface(ctx.entry)
 	if err != nil {
 		return err
 	}
@@ -77,8 +88,20 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 		args = withSkills
 	}
 
+	return runInMount(ctx, managed, mountProjs, liteProjs, lite, fuseOnly, spec.Executable, args)
+}
+
+func runInMount(
+	ctx *repoContext,
+	managed []string,
+	mountProjs []mount.Projection,
+	liteProjs []fallback.Projection,
+	lite, fuseOnly bool,
+	executable string,
+	args []string,
+) error {
 	if lite {
-		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, spec.Executable, args))
+		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))
 	}
 
 	// Try FUSE first. Any failure — no engine present, or a mount that won't
@@ -90,16 +113,16 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 			return fmt.Errorf("--fuse-only: FUSE engine unavailable: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "halo: FUSE unavailable (%v); falling back to --lite\n", err)
-		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, spec.Executable, args))
+		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))
 	}
 
-	server, err := mount.Mount(ctx.repo, ctx.entry.Store, ctx.entry.Mount, managed)
+	server, err := mount.Mount(ctx.repo, ctx.entry.Store, ctx.entry.Mount, managed, mountProjs)
 	if err != nil {
 		if fuseOnly {
 			return fmt.Errorf("--fuse-only: FUSE mount failed: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "halo: FUSE mount failed (%v); falling back to --lite\n", err)
-		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, spec.Executable, args))
+		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))
 	}
 	// Ensure teardown on signal as well as normal exit.
 	stop := make(chan os.Signal, 1)
@@ -110,7 +133,7 @@ func runAgent(kind agents.Kind, lite, fuseOnly bool, args []string) error {
 	}()
 	defer server.Unmount()
 
-	cmd := exec.Command(spec.Executable, args...)
+	cmd := exec.Command(executable, args...)
 	cmd.Dir = ctx.entry.Mount
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	runErr := cmd.Run()

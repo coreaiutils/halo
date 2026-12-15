@@ -18,8 +18,6 @@ or your installer put them, and halo only reads those directories:
 | Project rules | `skills-rules.json` | `skills-rules-codex.json` |
 | Applied with | `claude --settings` (`skillOverrides`) | `codex -c skills.config=[...]` |
 
-Kimi is not supported.
-
 ## How a session is narrowed
 
 At launch, each skill the agent would load globally is either shown or hidden:

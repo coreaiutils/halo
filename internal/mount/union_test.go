@@ -144,10 +144,10 @@ func TestBranchForStoreShadowedParent(t *testing.T) {
 // FUSE behaviors exercised through a real *node and mounted filesystem; they are
 // not unit-tested here, which would require standing up an actual mount.
 
-// renameDstBranch must keep renames inside the source's branch: overwriting a
+// renameDst must keep renames inside the source's branch: overwriting a
 // store-backed file from the repo is refused (EXDEV), same-branch overwrites
 // and new destinations are allowed in the owning branch.
-func TestRenameDstBranch(t *testing.T) {
+func TestRenameDst(t *testing.T) {
 	repo, store := t.TempDir(), t.TempDir()
 	// CLAUDE.md is store-backed and visible; a repo "draft.md" is the source.
 	mkfile(t, filepath.Join(store, "CLAUDE.md"))
@@ -159,26 +159,120 @@ func TestRenameDstBranch(t *testing.T) {
 	storeSrc := filepath.Join(store, "CLAUDE.md")
 
 	// Repo source over the visible store CLAUDE.md: cross-branch, must refuse.
-	if _, errno := r.renameDstBranch(repoSrc, "", "CLAUDE.md"); errno != syscall.EXDEV {
+	if _, _, errno := r.renameDst(repoSrc, "", "CLAUDE.md"); errno != syscall.EXDEV {
 		t.Errorf("repo->store overwrite: errno = %v, want EXDEV", errno)
 	}
 	// Store source over the store CLAUDE.md: same branch, allowed in store.
-	if br, errno := r.renameDstBranch(storeSrc, "", "CLAUDE.md"); errno != 0 || br != store {
-		t.Errorf("store->store overwrite: (%q,%v), want store,0", br, errno)
+	if dst, _, errno := r.renameDst(storeSrc, "", "CLAUDE.md"); errno != 0 || dst != filepath.Join(store, "CLAUDE.md") {
+		t.Errorf("store->store overwrite: (%q,%v), want store/CLAUDE.md,0", dst, errno)
 	}
 	// Repo source to a new managed name at root: branchFor sends it to the store,
 	// which is cross-branch from the repo source, so it must be refused.
-	if _, errno := r.renameDstBranch(repoSrc, "", ".claude"); errno != syscall.EXDEV {
+	if _, _, errno := r.renameDst(repoSrc, "", ".claude"); errno != syscall.EXDEV {
 		t.Errorf("repo->new managed: errno = %v, want EXDEV", errno)
 	}
 	// Repo source over an existing repo file: same branch, allowed in repo.
-	if br, errno := r.renameDstBranch(repoSrc, "", "other.md"); errno != 0 || br != repo {
-		t.Errorf("repo->repo overwrite: (%q,%v), want repo,0", br, errno)
+	if dst, _, errno := r.renameDst(repoSrc, "", "other.md"); errno != 0 || dst != filepath.Join(repo, "other.md") {
+		t.Errorf("repo->repo overwrite: (%q,%v), want repo/other.md,0", dst, errno)
 	}
 	// Repo source to a brand-new non-managed root entry: allowed in repo.
-	if br, errno := r.renameDstBranch(repoSrc, "", "new.md"); errno != 0 || br != repo {
-		t.Errorf("repo->new repo file: (%q,%v), want repo,0", br, errno)
+	if dst, _, errno := r.renameDst(repoSrc, "", "new.md"); errno != 0 || dst != filepath.Join(repo, "new.md") {
+		t.Errorf("repo->new repo file: (%q,%v), want repo/new.md,0", dst, errno)
 	}
+}
+
+func TestCanonicalProjections(t *testing.T) {
+	claudeProjs := []Projection{
+		{Virtual: "CLAUDE.md", Target: "AGENTS.md"},
+		{Virtual: ".claude/skills", Target: ".agents/skills"},
+	}
+
+	t.Run("CLAUDE.md projects AGENTS.md when no physical CLAUDE.md exists", func(t *testing.T) {
+		repo, store := t.TempDir(), t.TempDir()
+		mkfile(t, filepath.Join(store, "AGENTS.md"))
+		r := &uroot{
+			repo:        repo,
+			store:       store,
+			managed:     []string{"AGENTS.md", ".agents", "CLAUDE.md", ".claude"},
+			projections: claudeProjs,
+		}
+
+		got, ok := r.resolve("CLAUDE.md")
+		if !ok || got != filepath.Join(store, "AGENTS.md") {
+			t.Fatalf("resolve(CLAUDE.md) = (%q,%v), want store/AGENTS.md", got, ok)
+		}
+		if dst, mat := r.resolveCreate("", "CLAUDE.md"); dst != filepath.Join(store, "AGENTS.md") || mat {
+			t.Fatalf("resolveCreate(CLAUDE.md) = (%q,%v), want store/AGENTS.md,false", dst, mat)
+		}
+		// Unlink on a virtual projection root must be refused with EPERM.
+		rootNode := &node{root: r}
+		if errno := rootNode.Unlink(t.Context(), "CLAUDE.md"); errno != syscall.EPERM {
+			t.Fatalf("Unlink(CLAUDE.md) = %v, want EPERM", errno)
+		}
+		if _, err := os.Stat(filepath.Join(store, "AGENTS.md")); err != nil {
+			t.Fatalf("AGENTS.md should still exist after refused Unlink: %v", err)
+		}
+	})
+
+	t.Run("physical store CLAUDE.md shadows projection", func(t *testing.T) {
+		repo, store := t.TempDir(), t.TempDir()
+		mkfile(t, filepath.Join(store, "AGENTS.md"))
+		mkfile(t, filepath.Join(store, "CLAUDE.md"))
+		r := &uroot{repo: repo, store: store, projections: claudeProjs}
+
+		got, ok := r.resolve("CLAUDE.md")
+		if !ok || got != filepath.Join(store, "CLAUDE.md") {
+			t.Fatalf("resolve(CLAUDE.md) = (%q,%v), want physical store/CLAUDE.md", got, ok)
+		}
+		if r.projectionActive(claudeProjs[0]) {
+			t.Fatal("CLAUDE.md projection should be inactive when physical store/CLAUDE.md exists")
+		}
+	})
+
+	t.Run("skills projection synthesizes virtual .claude dir and routes writes", func(t *testing.T) {
+		repo, store := t.TempDir(), t.TempDir()
+		mkfile(t, filepath.Join(store, ".agents", "skills", "go", "SKILL.md"))
+		r := &uroot{
+			repo:        repo,
+			store:       store,
+			managed:     []string{"AGENTS.md", ".agents", "CLAUDE.md", ".claude"},
+			projections: claudeProjs,
+		}
+
+		if !r.isVirtualDir(".claude") {
+			t.Fatal(".claude should be a virtual dir when .agents/skills exists and store/.claude does not")
+		}
+		got, ok := r.resolve(".claude/skills/go/SKILL.md")
+		if !ok || got != filepath.Join(store, ".agents", "skills", "go", "SKILL.md") {
+			t.Fatalf("resolve(.claude/skills/go/SKILL.md) = (%q,%v)", got, ok)
+		}
+		// Creating a new skill through .claude/skills lands in store/.agents/skills.
+		if dst, mat := r.resolveCreate(".claude/skills", "rust"); dst != filepath.Join(store, ".agents", "skills", "rust") || mat {
+			t.Fatalf("resolveCreate(.claude/skills, rust) = (%q,%v)", dst, mat)
+		}
+		// Creating a Claude-only config inside virtual .claude materializes store/.claude.
+		if dst, mat := r.resolveCreate(".claude", "settings.json"); dst != filepath.Join(store, ".claude", "settings.json") || !mat {
+			t.Fatalf("resolveCreate(.claude, settings.json) = (%q,%v), want store/.claude/settings.json,true", dst, mat)
+		}
+		// Virtual children at root include .claude; under .claude include skills.
+		rootEntries := r.virtualChildren("")
+		if len(rootEntries) != 1 || rootEntries[0].Name != ".claude" || rootEntries[0].Mode != syscall.S_IFDIR {
+			t.Fatalf("virtualChildren('') = %+v, want [.claude dir]", rootEntries)
+		}
+		claudeEntries := r.virtualChildren(".claude")
+		if len(claudeEntries) != 1 || claudeEntries[0].Name != "skills" || claudeEntries[0].Mode != syscall.S_IFDIR {
+			t.Fatalf("virtualChildren('.claude') = %+v, want [skills dir]", claudeEntries)
+		}
+		// Rmdir on virtual .claude/skills must return EPERM; on virtual .claude returns ENOTEMPTY.
+		claudeNode := &node{root: r, rel: ".claude"}
+		if errno := claudeNode.Rmdir(t.Context(), "skills"); errno != syscall.EPERM {
+			t.Fatalf("Rmdir(.claude/skills) = %v, want EPERM", errno)
+		}
+		rootNode := &node{root: r}
+		if errno := rootNode.Rmdir(t.Context(), ".claude"); errno != syscall.ENOTEMPTY {
+			t.Fatalf("Rmdir(.claude) = %v, want ENOTEMPTY", errno)
+		}
+	})
 }
 
 // withinBranch backs the cross-branch rename refusal: a destination that

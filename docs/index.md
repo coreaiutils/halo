@@ -3,9 +3,10 @@ title: Introduction
 description: halo keeps AI-agent context files out of your repo while agents still see them.
 ---
 
-`halo` keeps AI-agent context files (`CLAUDE.md`, `.claude/`, root `AGENTS.md`,
-`.agents/`, and `.kimi/`) **out of your repository entirely**, while Claude
-Code, Codex, and Kimi still see them during development. They never appear in
+`halo` keeps AI-agent context files (`AGENTS.md`, `AGENTS.override.md`,
+`.agents/`, and projected `CLAUDE.md` / `.claude/`) **out of your repository
+entirely**, while Claude Code, Codex, and any `AGENTS.md`-compatible CLI still
+see them during development. They never appear in
 `ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`, not even
 mid-session.
 
@@ -25,26 +26,22 @@ tree, in `git status`, or in your editor.
 halo gives you two paths over the same project:
 
 ```
-~/.halo/store/<repo-id>/      AI context lives here (the source of truth)
-    CLAUDE.md
-    .claude/...
+~/.halo/store/<repo-id>/      Canonical AI context (single source of truth)
     AGENTS.md
-    AGENTS.override.md
-    .agents/...
-    .kimi/...
+    AGENTS.override.md        (optional)
+    .agents/skills/...
+    .claude/...               (optional: Claude-only settings/commands)
         │  unioned via in-process FUSE with
         ▼
 ~/dev/labs/foo/               your real repo: pristine, never touched
         │  presented at
         ▼
-~/.halo/mnt/<repo-id>/        what `halo claude` / `halo codex` / `halo kimi` runs inside
-    src/ ...      → real repo (read/write passthrough)
-    CLAUDE.md     → store
-    .claude/      → store
-    AGENTS.md      → store
-    AGENTS.override.md → store
-    .agents/       → store
-    .kimi/         → store
+~/.halo/mnt/<repo-id>/        what `halo claude` / `halo codex` / `halo run` runs inside
+    src/ ...        → real repo (read/write passthrough)
+    AGENTS.md       → store/AGENTS.md
+    .agents/        → store/.agents/
+    CLAUDE.md       → projected from store/AGENTS.md
+    .claude/skills/ → projected from store/.agents/skills/
 ```
 
 You, your editor, and `git` use the **real repo** and never see the AI files.

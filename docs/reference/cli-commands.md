@@ -8,10 +8,10 @@ to its Git top-level or to the directory itself outside Git.
 
 | Command | Purpose |
 |---|---|
-| `halo init` | Register the repo and enable Claude, Codex, Kimi, or all. |
+| `halo init` | Register the repo with canonical context (default: Claude + Codex). |
 | `halo claude` | Mount and launch `claude`. |
 | `halo codex` | Mount and launch `codex`. |
-| `halo kimi` | Mount and launch `kimi`. |
+| `halo run` | Mount and launch any CLI agent or command inside the mounted repo. |
 | `halo mount` / `halo umount` | Start or stop a detached shared mount. |
 | `halo edit` | Open the repo's context store. |
 | `halo status` | Show mount state, enabled agents, and store paths. |
@@ -21,22 +21,21 @@ to its Git top-level or to the directory itself outside Git.
 ## `halo init`
 
 ```sh
-halo init                         # defaults to Claude
+halo init                         # defaults to all (Claude + Codex)
+halo init --agent claude
 halo init --agent codex
-halo init --agent kimi
-halo init --agent all
 ```
 
-`--agent` accepts `claude`, `codex`, `kimi`, or `all`. Existing selected-agent
-paths are moved into the store after an all-or-nothing preflight; native starter
-guidance is created independently when needed. Re-running with another agent
-adds it to the registry. Existing registry entries without an `agents` field
-remain Claude-only.
+`--agent` accepts `claude`, `codex`, or `all`. Existing managed paths are moved
+into the store after an all-or-nothing preflight; a lone `CLAUDE.md` is
+normalized to `store/AGENTS.md`, and a single canonical `AGENTS.md` starter is
+created when no guidance file exists yet. Existing registry entries without an
+`agents` field remain Claude-only.
 
 Halo refuses a collision between repo and store, a managed repo symlink, or an
 agent-set change while the repo is mounted.
 
-## `halo claude`, `halo codex`, and `halo kimi`
+## `halo claude`, `halo codex`, and `halo run`
 
 All three commands use the same lifecycle and forward arguments verbatim:
 
@@ -45,8 +44,7 @@ halo claude
 halo claude -- --resume
 halo codex
 halo codex -- --full-auto
-halo kimi
-halo kimi -- --agent okabe
+halo run -- kimi --agent okabe
 ```
 
 | Flag | Meaning |
@@ -79,7 +77,7 @@ Alias: `halo ls`.
 Reports:
 
 - FUSE availability;
-- whether `claude`, `codex`, and `kimi` are on `PATH`;
+- whether `claude` and `codex` are on `PATH`;
 - enabled agents, store health, and mount state per repo;
 - skills named by any agent's global set or rules that aren't installed.
 

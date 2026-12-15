@@ -86,7 +86,7 @@ test -L AGENTS.md || exit 20
 	}
 }
 
-func TestRunKimiLite(t *testing.T) {
+func TestRunClaudeLiteProjectsAgentsMD(t *testing.T) {
 	repo := repoDir(t)
 	haloHome := t.TempDir()
 	userHome := t.TempDir()
@@ -98,16 +98,13 @@ func TestRunKimiLite(t *testing.T) {
 	t.Setenv("HALO_TEST_RESULT", result)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	kimi := filepath.Join(binDir, "kimi")
+	claude := filepath.Join(binDir, "claude")
 	script := `#!/bin/sh
 test -L AGENTS.md || exit 20
-test -L .kimi || exit 21
-{
-  pwd
-  printf '%s\n' "$@"
-} > "$HALO_TEST_RESULT"
+test -L CLAUDE.md || exit 21
+cat CLAUDE.md > "$HALO_TEST_RESULT"
 `
-	if err := os.WriteFile(kimi, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(claude, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,10 +113,7 @@ test -L .kimi || exit 21
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(storeDir, "AGENTS.md"), []byte("# Test\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(storeDir, ".kimi"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(storeDir, "AGENTS.md"), []byte("# Canonical\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := registry.Update(func(reg *registry.Registry) error {
@@ -128,32 +122,64 @@ test -L .kimi || exit 21
 			RealPath: repo,
 			Store:    storeDir,
 			Mount:    registry.MountPath(haloHome, id),
-			Agents:   []string{"kimi"},
+			Agents:   []string{"claude", "codex"},
 		})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := runAgent(agents.Kimi, true, false, []string{"alpha", "two words"}); err != nil {
+	if err := runAgent(agents.Claude, true, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(result)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{repo, "alpha", "two words"}
-	if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("child output = %v, want %v", got, want)
+	if string(data) != "# Canonical\n" {
+		t.Fatalf("projected CLAUDE.md = %q, want # Canonical\\n", data)
 	}
-	for _, name := range []string{"AGENTS.md", ".kimi"} {
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
 		if _, err := os.Lstat(filepath.Join(repo, name)); !os.IsNotExist(err) {
 			t.Fatalf("lite-mode %s was not cleaned up: %v", name, err)
 		}
 	}
 }
 
-func TestInitKimiOnly(t *testing.T) {
+func TestRunGenericCommandLite(t *testing.T) {
+	repo := repoDir(t)
+	haloHome := t.TempDir()
+	binDir := t.TempDir()
+	result := filepath.Join(t.TempDir(), "result")
+	t.Chdir(repo)
+	t.Setenv("HALO_HOME", haloHome)
+	t.Setenv("HALO_TEST_RESULT", result)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	tool := filepath.Join(binDir, "my-agent")
+	script := `#!/bin/sh
+test -L AGENTS.md || exit 20
+printf '%s\n' "$@" > "$HALO_TEST_RESULT"
+`
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&InitCmd{}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&RunCmd{Lite: true, Command: "my-agent", Args: []string{"--flag", "val"}}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !reflect.DeepEqual(got, []string{"--flag", "val"}) {
+		t.Fatalf("my-agent args = %v, want [--flag val]", got)
+	}
+}
+
+func TestInitDefaultsToAllAndCanonicalStore(t *testing.T) {
 	repo := repoDir(t)
 	haloHome := t.TempDir()
 	t.Chdir(repo)
@@ -161,14 +187,8 @@ func TestInitKimiOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("# Existing Kimi\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(repo, ".kimi"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 
-	if err := (&InitCmd{Agent: "kimi"}).Run(); err != nil {
+	if err := (&InitCmd{}).Run(); err != nil {
 		t.Fatal(err)
 	}
 	reg, err := registry.Load()
@@ -179,23 +199,48 @@ func TestInitKimiOnly(t *testing.T) {
 	if !ok {
 		t.Fatal("repo not registered")
 	}
-	if !reflect.DeepEqual(entry.Agents, []string{"kimi"}) {
-		t.Fatalf("agents after Kimi init = %v, want [kimi]", entry.Agents)
+	if !reflect.DeepEqual(entry.Agents, []string{"claude", "codex"}) {
+		t.Fatalf("agents after default init = %v, want [claude codex]", entry.Agents)
 	}
-	if data, err := os.ReadFile(filepath.Join(entry.Store, "AGENTS.md")); err != nil || string(data) != "# Existing Kimi\n" {
-		t.Fatalf("stored AGENTS.md = %q,%v", data, err)
+	if _, err := os.Stat(filepath.Join(entry.Store, "AGENTS.md")); err != nil {
+		t.Fatalf("canonical AGENTS.md not created: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(entry.Store, ".kimi")); err != nil {
-		t.Fatalf("stored .kimi missing: %v", err)
+	if _, err := os.Stat(filepath.Join(entry.Store, "CLAUDE.md")); !os.IsNotExist(err) {
+		t.Fatalf("CLAUDE.md should not be duplicated in canonical store, err=%v", err)
 	}
 	exclude, err := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"AGENTS.md", ".kimi"} {
+	for _, name := range []string{"AGENTS.md", "AGENTS.override.md", ".agents", "CLAUDE.md", ".claude"} {
 		if !strings.Contains(string(exclude), "\n"+name+"\n") {
 			t.Errorf("exclude missing %q:\n%s", name, exclude)
 		}
+	}
+}
+
+func TestInitPromotesLoneClaudeMDToCanonical(t *testing.T) {
+	repo := repoDir(t)
+	haloHome := t.TempDir()
+	t.Chdir(repo)
+	t.Setenv("HALO_HOME", haloHome)
+	if err := os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("# From Claude\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := (&InitCmd{}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := registry.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := reg.ByRealPath(repo)
+	if data, err := os.ReadFile(filepath.Join(entry.Store, "AGENTS.md")); err != nil || string(data) != "# From Claude\n" {
+		t.Fatalf("promoted AGENTS.md = %q,%v, want # From Claude\\n", data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(entry.Store, "CLAUDE.md")); !os.IsNotExist(err) {
+		t.Fatalf("store/CLAUDE.md should have been promoted to AGENTS.md, err=%v", err)
 	}
 }
 
@@ -240,8 +285,9 @@ func TestInitAddsCodexThenClaude(t *testing.T) {
 	if !reflect.DeepEqual(entry.Agents, []string{"claude", "codex"}) {
 		t.Fatalf("agents after incremental init = %v, want [claude codex]", entry.Agents)
 	}
-	if _, err := os.Stat(filepath.Join(entry.Store, "CLAUDE.md")); err != nil {
-		t.Fatalf("Claude scaffold not created: %v", err)
+	// Adding Claude does NOT create a duplicate CLAUDE.md when AGENTS.md exists.
+	if _, err := os.Stat(filepath.Join(entry.Store, "CLAUDE.md")); !os.IsNotExist(err) {
+		t.Fatalf("duplicate CLAUDE.md should not be created, err=%v", err)
 	}
 	exclude, err := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
 	if err != nil {
@@ -304,7 +350,6 @@ func TestSkillArgs(t *testing.T) {
 
 	claude, _ := agents.Get(agents.Claude)
 	codex, _ := agents.Get(agents.Codex)
-	kimi, _ := agents.Get(agents.Kimi)
 	for _, name := range []string{"golang", "always", "unrelated"} {
 		installSkill(t, userHome, ".claude/skills", name)
 	}
@@ -312,7 +357,7 @@ func TestSkillArgs(t *testing.T) {
 	unrelatedCodex := installSkill(t, userHome, ".codex/skills", "unrelated")
 
 	t.Run("no rules file is a no-op", func(t *testing.T) {
-		for _, spec := range []agents.Spec{claude, codex, kimi} {
+		for _, spec := range []agents.Spec{claude, codex} {
 			got, err := skillArgs(ctx, spec, []string{"x"})
 			if err != nil || !reflect.DeepEqual(got, []string{"x"}) {
 				t.Fatalf("%s: skillArgs = %v,%v, want [x],nil", spec.Kind, got, err)
