@@ -1,4 +1,5 @@
 [tools]
+goreleaser = "2.16.0"
 go = "1.27.5"
 staticcheck = "2026.1"
 node = "22"
@@ -53,3 +54,15 @@ run = "pnpm install && pnpm run dev"
 [tasks.check]
 description = "Format, vet, lint, and test"
 depends = ["fmt", "vet", "lint", "test"]
+
+[tasks."release:check"]
+description = "Validate .goreleaser.yaml"
+run = "goreleaser check"
+
+[tasks."release:snapshot"]
+description = "Build a local snapshot release (all targets, no publish) to verify the pipeline"
+run = "goreleaser release --snapshot --clean"
+
+[tasks.release]
+description = "Publish the GitHub release using GITHUB_TOKEN"
+run = "goreleaser release --clean"

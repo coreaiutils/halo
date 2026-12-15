@@ -27,6 +27,7 @@ changelog:
 
 homebrew_casks:
   - name: halo
+    skip_upload: true
     binaries:
       - halo
     homepage: "https://github.com/coreaiutils/halo"
@@ -36,11 +37,6 @@ homebrew_casks:
       owner: coreaiutils
       name: homebrew-tap
       branch: main
-      token: "{{ .Env.GH_PAT }}"
-    commit_author:
-      name: goreleaserbot
-      email: bot@goreleaser.com
-    commit_msg_template: "Update {{ .ProjectName }} to {{ .Tag }}"
     hooks:
       post:
         install: |
