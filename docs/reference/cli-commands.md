@@ -4,7 +4,7 @@ description: Every halo command, in full.
 ---
 
 Repo-scoped commands (`init`, `claude`, `codex`, `run`, `mount`, `umount`,
-`edit`, and the per-repo section of `skills list`) operate on the repo
+`edit`, `store`, and the per-repo section of `skills list`) operate on the repo
 containing the current directory, resolved to its Git top-level or to the
 directory itself outside Git. Global commands (`status`/`ls`, `doctor`, `ui`,
 `skills global`, and the global section of `skills list`) run from any
@@ -17,6 +17,7 @@ directory.
 | `halo codex` | Repo | Mount and launch `codex`. |
 | `halo run` | Repo | Mount and launch any CLI agent or command inside the mounted repo. |
 | `halo mount` / `halo umount` (`unmount`) | Repo | Start or stop a detached shared FUSE mount. |
+| `halo store` | Repo | Manage store order and conflict policy. |
 | `halo edit` | Repo | Open the repo's context store directory in `$EDITOR`. |
 | `halo status` (`ls`) | Global | Show mount state, enabled agents, and store paths for all repos. |
 | `halo doctor` | Global | Check FUSE, executables, all repos, and skill references. |
@@ -87,6 +88,27 @@ and writes detached-server logs to `~/.halo/log/<id>.log`.
 
 `halo umount` (alias `halo unmount`) tears down the mount and is a no-op if not
 mounted.
+
+## `halo store`
+
+Run inside a registered repository. Unmount before changing settings.
+The desktop **Settings** tab offers the same controls and can open each
+source directory. Each action validates the proposed configuration before
+saving it. The previous configuration survives a conflict.
+
+| Command | Effect |
+|---|---|
+| `halo store list` | Print the policy and numbered reading order, starting at 1 |
+| `halo store policy block` | Reject all file collisions (default) |
+| `halo store policy append` | Allow collisions between Markdown files only |
+| `halo store add PATH` | Append an existing directory that can also serve other repositories |
+| `halo store reorder 2 3 1` | Supply every current position exactly once |
+| `halo store remove 2` | Detach the second store without deleting files |
+
+The original repository store can move in the order but remains attached.
+It is still the target of `halo edit` and the desktop AGENTS.md editor.
+If your shared store includes AGENTS.md, select Append before adding it
+to a repo that already has the starter AGENTS.md.
 
 ## `halo edit`
 

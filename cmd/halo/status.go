@@ -31,7 +31,7 @@ func (StatusCmd) Run() error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%-8s %s\n         agents: %s\n         store: %s\n", state, e.RealPath, strings.Join(agents.Strings(enabled), ", "), e.Store)
+		fmt.Printf("%-8s %s\n         agents: %s\n         store: %s\n", state, e.RealPath, strings.Join(agents.Strings(enabled), ", "), strings.Join(e.StorePaths(), "\n         store: "))
 	}
 	return nil
 }

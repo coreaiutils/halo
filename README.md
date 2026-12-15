@@ -7,10 +7,10 @@ development. In the default FUSE (Filesystem in Userspace) mode, there is no
 clutter in `ls`, the IDE file tree, fuzzy finders, `grep`, or `git status`,
 even mid-session.
 
-## The idea: one canonical store, projected per agent
+## Canonical context, projected per agent
 
 The files cannot be both "invisible to me" and "visible to the agent" in the same
-directory. Halo keeps a **single canonical source of truth** (`AGENTS.md` and
+directory. By default, Halo keeps canonical context (`AGENTS.md` and
 `.agents/`) in the store and projects Claude's paths automatically in the FUSE
 union:
 
@@ -86,6 +86,27 @@ See [CLI Commands](docs/reference/cli-commands.md) for the full command and
 flag reference, and [Quick Start](docs/getting-started/quick-start.md) for
 onboarding details.
 
+## Share context across repositories
+
+After `halo init`, use **Settings** in `halo ui` or run these commands in the repository.
+Choose existing directories containing only the context to expose.
+
+```sh
+halo store policy append
+halo store add ~/context/team
+halo store add ~/context/personal
+halo store list
+halo store reorder 2 3 1
+```
+
+This reads team, personal and repository Markdown in that order. The default
+`block` policy rejects duplicate files. `append` combines only matching
+`.md` paths. Both policies merge directories recursively.
+
+Multiple stores require FUSE. Their files are read-only in the mount.
+Edit originals in their source directories. Repository code stays writable.
+See [store commands](docs/reference/cli-commands.md#halo-store) for details.
+
 ## Desktop UI (`halo ui`)
 
 Run `halo ui` to manage registered repositories, mount/unmount FUSE sessions,
@@ -98,7 +119,7 @@ toggle per-repo skills, and run `halo doctor` checks from a native desktop app:
   <img alt="Halo desktop UI showing managed repositories, active FUSE mount status, locations, agents, and Claude projections" src="docs/assets/halo-ui-light.png">
 </picture>
 
-## `--lite` mode (no FUSE)
+## `--lite` mode (single store only)
 
 For locked-down machines or CI, `--lite` symlinks the store's managed entries
 and top-level projections (`CLAUDE.md` → `store/AGENTS.md`) into the repo for

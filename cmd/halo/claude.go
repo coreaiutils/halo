@@ -100,6 +100,14 @@ func runInMount(
 	executable string,
 	args []string,
 ) error {
+	requirement := "--fuse-only"
+	if len(ctx.entry.StorePaths()) > 1 {
+		requirement = "multiple stores require FUSE"
+		if lite {
+			return fmt.Errorf("multiple stores require FUSE; --lite is unavailable")
+		}
+		fuseOnly = true
+	}
 	if lite {
 		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))
 	}
@@ -110,16 +118,16 @@ func runInMount(
 	// invisibility guarantee.
 	if err := mount.EngineAvailable(); err != nil {
 		if fuseOnly {
-			return fmt.Errorf("--fuse-only: FUSE engine unavailable: %w", err)
+			return fmt.Errorf("%s: FUSE engine unavailable: %w", requirement, err)
 		}
 		fmt.Fprintf(os.Stderr, "halo: FUSE unavailable (%v); falling back to --lite\n", err)
 		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))
 	}
 
-	server, err := mount.Mount(ctx.repo, ctx.entry.Store, ctx.entry.Mount, managed, mountProjs)
+	server, err := mount.Mount(ctx.entry, managed, mountProjs)
 	if err != nil {
 		if fuseOnly {
-			return fmt.Errorf("--fuse-only: FUSE mount failed: %w", err)
+			return fmt.Errorf("%s: FUSE mount failed: %w", requirement, err)
 		}
 		fmt.Fprintf(os.Stderr, "halo: FUSE mount failed (%v); falling back to --lite\n", err)
 		return runExit(fallback.Run(ctx.repo, ctx.entry.Store, managed, liteProjs, executable, args))

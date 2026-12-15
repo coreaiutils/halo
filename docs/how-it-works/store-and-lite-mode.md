@@ -5,7 +5,7 @@ description: Multi-agent store layout and the no-FUSE fallback.
 
 ## The store
 
-Each registered repo has one source-of-truth directory under `~/.halo`:
+Each registered repo starts with a primary directory under `~/.halo`:
 
 ```text
 ~/.halo/store/<repo-id>/
@@ -29,6 +29,29 @@ full managed-paths matrix and Codex scope boundaries.
 
 `halo edit` opens the entire store directory in `$EDITOR` so every enabled
 context can be maintained together.
+
+## Multiple stores
+
+The registry retains `store` as the primary directory. Optional `stores` lists
+absolute directories in reading order, including the primary. The optional
+`conflict_policy` defaults to `block`. Older entries retain single-store behavior.
+
+Halo checks all relative paths on configuration changes and at mount time.
+Directories merge recursively. File/directory collisions always fail. With
+`append`, regular files sharing a Markdown path (`.md`, case insensitive)
+appear as one virtual file with one blank line between contributions.
+The physical context takes precedence over projections, then the repository.
+Claude projections use the combined context.
+
+Use dedicated context directories. The entire tree is exposed. Multiple
+stores must be disjoint from one another, the repository and its mount.
+Symlinks and special files inside these stores are rejected. Remount after
+adding, moving or deleting files. Reopening a combined document reads its
+current source contents. Edit the originals directly outside the mount.
+
+With multiple stores Halo requires FUSE and refuses automatic or explicit
+lite mode. Detaching the last additional store restores single-store writes
+and lite support.
 
 ## `--lite` mode
 

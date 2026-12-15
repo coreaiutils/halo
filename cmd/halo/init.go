@@ -112,11 +112,13 @@ func (c *InitCmd) Run() error {
 			merged = agents.Merge(currentAgents, selected)
 		}
 		reg.Put(registry.Entry{
-			ID:       id,
-			RealPath: repo,
-			Store:    storeDir,
-			Mount:    mountDir,
-			Agents:   agents.Strings(merged),
+			ID:             id,
+			RealPath:       repo,
+			Store:          storeDir,
+			Stores:         reg.Entries[id].Stores,
+			ConflictPolicy: reg.Entries[id].ConflictPolicy,
+			Mount:          mountDir,
+			Agents:         agents.Strings(merged),
 		})
 		return nil
 	}); err != nil {
