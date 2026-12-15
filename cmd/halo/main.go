@@ -19,6 +19,7 @@ type CLI struct {
 	Status StatusCmd `cmd:"" aliases:"ls" help:"List managed repos, enabled agents, and mount state."`
 	Doctor DoctorCmd `cmd:"" help:"Check FUSE, agent executables, and per-repo health."`
 	Skills SkillsCmd `cmd:"" help:"Choose which skills each agent sees, per repo."`
+	UI     UICmd     `cmd:"" help:"Launch the native Halo desktop application."`
 	Serve  ServeCmd  `cmd:"" name:"__serve" hidden:"" help:"Internal: blocking server for a detached mount."`
 }
 
