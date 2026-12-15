@@ -29,11 +29,11 @@ homebrew_casks:
   - name: halo
     binaries:
       - halo
-    homepage: "https://github.com/alexrios/halo"
-    description: "Invisible AI context for Claude Code, Codex, and Kimi"
+    homepage: "https://github.com/coreaiutils/halo"
+    description: "Invisible canonical AI context (AGENTS.md / .agents) for Claude Code, Codex, and any CLI agent"
     directory: Casks
     repository:
-      owner: alexrios
+      owner: coreaiutils
       name: homebrew-tap
       branch: main
       token: "{{ .Env.GH_PAT }}"

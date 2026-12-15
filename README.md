@@ -47,13 +47,13 @@ routing rules.
 With [Homebrew](https://brew.sh) (macOS and Linux):
 
 ```sh
-brew install alexrios/tap/halo
+brew install --cask coreaiutils/tap/halo
 ```
 
 Or build from source (requires Go 1.27.3+ and `~/.local/bin` on `PATH`):
 
 ```sh
-git clone https://github.com/alexrios/halo.git
+git clone https://github.com/coreaiutils/halo.git
 cd halo
 go build -o ~/.local/bin/halo ./cmd/halo
 ```
@@ -85,6 +85,18 @@ Other commands: `halo status` (`halo ls`), `halo doctor`, `halo mount` /
 See [CLI Commands](docs/reference/cli-commands.md) for the full command and
 flag reference, and [Quick Start](docs/getting-started/quick-start.md) for
 onboarding details.
+
+## Desktop UI (`halo ui`)
+
+Run `halo ui` to manage registered repositories, mount/unmount FUSE sessions,
+edit canonical `AGENTS.md` files, inspect store contents and projections,
+toggle per-repo skills, and run `halo doctor` checks from a native desktop app:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/halo-ui-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/halo-ui-light.png">
+  <img alt="Halo desktop UI showing managed repositories, active FUSE mount status, locations, agents, and Claude projections" src="docs/assets/halo-ui-light.png">
+</picture>
 
 ## `--lite` mode (no FUSE)
 

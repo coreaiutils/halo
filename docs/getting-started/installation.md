@@ -29,10 +29,10 @@ references.
 ## With Homebrew (recommended)
 
 On macOS and Linux you can install halo from the
-[tap](https://github.com/alexrios/homebrew-tap):
+[tap](https://github.com/coreaiutils/homebrew-tap):
 
 ```sh
-brew install alexrios/tap/halo
+brew install --cask coreaiutils/tap/halo
 ```
 
 This installs the `halo` binary onto your `PATH`. On macOS you still need
@@ -44,7 +44,7 @@ without it.
 Clone the repository and build from the repo root (requires Go 1.27.3+):
 
 ```sh
-git clone https://github.com/alexrios/halo.git
+git clone https://github.com/coreaiutils/halo.git
 cd halo
 go build -o ~/.local/bin/halo ./cmd/halo
 ```
