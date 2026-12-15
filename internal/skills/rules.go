@@ -1,5 +1,8 @@
-// Package skills selects and projects curated agent skills into repositories
-// using config-driven match rules.
+// Package skills decides which of an agent's globally installed skills a
+// session should see. Selection is config-driven: match rules evaluated
+// against the repo tree, plus an always-visible global set. Everything else is
+// hidden through the agent's own visibility settings at launch, so halo never
+// moves or links skill content.
 package skills
 
 import (
@@ -8,6 +11,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+)
+
+// Hide modes: how a skill that isn't selected is hidden from a session.
+const (
+	// HideOff removes the skill from the session entirely.
+	HideOff = "off"
+	// HideNameOnly keeps only the skill's name in the listing (Claude only).
+	HideNameOnly = "name-only"
 )
 
 // Rule maps a repo-tree signal to the skills it should pull in. Match is
@@ -20,15 +31,25 @@ type Rule struct {
 	Skills   []string `json:"skills"`
 }
 
-// rulesFile is the on-disk shape of the rules file.
-type rulesFile struct {
+// Config is the on-disk shape of a rules file.
+type Config struct {
+	// Hide is HideOff (the default when empty) or HideNameOnly.
+	Hide  string `json:"hide,omitempty"`
 	Rules []Rule `json:"rules"`
 }
 
+// HideMode returns the effective hide mode, defaulting to HideOff.
+func (c *Config) HideMode() string {
+	if c.Hide == "" {
+		return HideOff
+	}
+	return c.Hide
+}
+
 // LoadRules reads the rules file at path. A missing file means the feature
-// is not configured on this machine yet, not an error: it returns a nil
-// slice so callers can treat "no rules" and "rules file absent" identically.
-func LoadRules(path string) ([]Rule, error) {
+// is not configured for this agent, not an error: it returns nil so callers
+// leave every skill visible.
+func LoadRules(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -36,9 +57,12 @@ func LoadRules(path string) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rf rulesFile
-	if err := json.Unmarshal(data, &rf); err != nil {
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	return rf.Rules, nil
+	if mode := cfg.HideMode(); mode != HideOff && mode != HideNameOnly {
+		return nil, fmt.Errorf("%s: hide must be %q or %q, got %q", path, HideOff, HideNameOnly, cfg.Hide)
+	}
+	return &cfg, nil
 }

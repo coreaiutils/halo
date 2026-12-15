@@ -16,28 +16,28 @@ const (
 )
 
 // Spec describes one client's executable and repo-local context surface.
+// GlobalSkills lists the home-relative dirs the client loads user skills
+// from; an empty list means halo doesn't manage that client's skills.
 type Spec struct {
-	Kind          Kind
-	Executable    string
-	Managed       []string
-	ScaffoldName  string
-	Scaffold      string
-	ProjectSkills string
-	GlobalSkills  []string
-	GlobalFile    string
-	RulesFile     string
+	Kind         Kind
+	Executable   string
+	Managed      []string
+	ScaffoldName string
+	Scaffold     string
+	GlobalSkills []string
+	GlobalFile   string
+	RulesFile    string
 }
 
 var specs = map[Kind]Spec{
 	Claude: {
-		Kind:          Claude,
-		Executable:    "claude",
-		Managed:       []string{"CLAUDE.md", ".claude"},
-		ScaffoldName:  "CLAUDE.md",
-		ProjectSkills: ".claude/skills",
-		GlobalSkills:  []string{".claude", "skills"},
-		GlobalFile:    "skills-global.json",
-		RulesFile:     "skills-rules.json",
+		Kind:         Claude,
+		Executable:   "claude",
+		Managed:      []string{"CLAUDE.md", ".claude"},
+		ScaffoldName: "CLAUDE.md",
+		GlobalSkills: []string{".claude/skills"},
+		GlobalFile:   "skills-global.json",
+		RulesFile:    "skills-rules.json",
 		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
 # Project context
 
@@ -45,14 +45,13 @@ Write repo-specific guidance for Claude here.
 `,
 	},
 	Codex: {
-		Kind:          Codex,
-		Executable:    "codex",
-		Managed:       []string{"AGENTS.md", "AGENTS.override.md", ".agents"},
-		ScaffoldName:  "AGENTS.md",
-		ProjectSkills: ".agents/skills",
-		GlobalSkills:  []string{".agents", "skills"},
-		GlobalFile:    "skills-global-codex.json",
-		RulesFile:     "skills-rules-codex.json",
+		Kind:         Codex,
+		Executable:   "codex",
+		Managed:      []string{"AGENTS.md", "AGENTS.override.md", ".agents"},
+		ScaffoldName: "AGENTS.md",
+		GlobalSkills: []string{".agents/skills", ".codex/skills"},
+		GlobalFile:   "skills-global-codex.json",
+		RulesFile:    "skills-rules-codex.json",
 		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
 # Project instructions
 
@@ -60,14 +59,10 @@ Write repo-specific guidance for Codex here.
 `,
 	},
 	Kimi: {
-		Kind:          Kimi,
-		Executable:    "kimi",
-		Managed:       []string{"AGENTS.md", ".kimi"},
-		ScaffoldName:  "AGENTS.md",
-		ProjectSkills: ".kimi/skills",
-		GlobalSkills:  []string{".kimi", "skills"},
-		GlobalFile:    "skills-global-kimi.json",
-		RulesFile:     "skills-rules-kimi.json",
+		Kind:         Kimi,
+		Executable:   "kimi",
+		Managed:      []string{"AGENTS.md", ".kimi"},
+		ScaffoldName: "AGENTS.md",
 		Scaffold: `<!-- Managed by halo. This file lives in ~/.halo/store, never in the repo. -->
 # Project instructions
 

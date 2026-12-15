@@ -11,9 +11,9 @@ State lives under `~/.halo`, overridden by `HALO_HOME`:
 HALO_HOME=/tmp/halo-test halo status
 ```
 
-Agent-owned global skill directories are intentionally outside `HALO_HOME`:
-Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills`; Kimi uses
-`~/.kimi/skills`.
+Agent-owned global skill directories are intentionally outside `HALO_HOME`
+and halo only reads them: Claude uses `~/.claude/skills`; Codex uses
+`~/.agents/skills` and `~/.codex/skills`.
 
 ## Layout
 
@@ -24,15 +24,11 @@ Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills`; Kimi uses
     store/<id>/                per-repo enabled-agent context
     mnt/<id>/                  shared union mountpoint
     log/<id>.log               detached mount log
-    skills-library/            shared skill content
-    skills-library/.trash/     most recently soft-removed skills
-    skills-global.json         Claude global set
+    skills-global.json         Claude always-visible skills
     skills-rules.json          Claude project-selection rules
-    skills-global-codex.json   Codex global set
+    skills-global-codex.json   Codex always-visible skills
     skills-rules-codex.json    Codex project-selection rules
-    skills-global-kimi.json    Kimi global set
-    skills-rules-kimi.json     Kimi project-selection rules
-    skills-lastop.json         one-step skills undo record
+    skills-settings/<id>.json  generated `claude --settings` file per repo
 ```
 
 ## Registry

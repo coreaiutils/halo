@@ -126,8 +126,8 @@ agent to an existing registration.
 | `halo mount` / `halo umount` | leave a mount running / tear it down |
 | `halo edit` | open the store in `$EDITOR` |
 | `halo status` | list managed repos, enabled agents, and mount state |
-| `halo doctor` | check FUSE, all agent executables, per-repo health, skills-library integrity |
-| `halo skills ...` | manage a shared skills library and project a curated subset into each repo ([docs](docs/reference/skills.md)) |
+| `halo doctor` | check FUSE, all agent executables, per-repo health, skill references |
+| `halo skills ...` | show Claude and Codex only the skills that fit each repo ([docs](docs/reference/skills.md)) |
 
 ## `--lite` mode (no FUSE)
 
@@ -170,15 +170,13 @@ Everything lives under `~/.halo` (override with `HALO_HOME`):
 ~/.halo/store/<id>/                per-repo agent context
 ~/.halo/mnt/<id>/                  mountpoint
 ~/.halo/log/<id>.log               detached-mount logs
-~/.halo/skills-library/            shared skill content
-~/.halo/skills-global.json         Claude global skill set
+~/.halo/skills-global.json         Claude always-visible skills
 ~/.halo/skills-rules.json          Claude project selection rules
-~/.halo/skills-global-codex.json   Codex global skill set
+~/.halo/skills-global-codex.json   Codex always-visible skills
 ~/.halo/skills-rules-codex.json    Codex project selection rules
-~/.halo/skills-global-kimi.json    Kimi global skill set
-~/.halo/skills-rules-kimi.json     Kimi project selection rules
+~/.halo/skills-settings/<id>.json  generated `claude --settings` file
 ```
 
-The projected global skill directories remain agent-owned and therefore live
-outside `HALO_HOME`: `~/.claude/skills` for Claude, `~/.agents/skills` for
-Codex, and `~/.kimi/skills` for Kimi.
+Skill content stays where the agent (or your installer) put it, outside
+`HALO_HOME`: `~/.claude/skills` for Claude, `~/.agents/skills` and
+`~/.codex/skills` for Codex. halo only reads those directories.
