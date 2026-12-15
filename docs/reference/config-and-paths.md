@@ -11,9 +11,9 @@ State lives under `~/.halo`, overridden by `HALO_HOME`:
 HALO_HOME=/tmp/halo-test halo status
 ```
 
-Agent-owned global skill directories are intentionally outside `HALO_HOME`
-and halo only reads them: Claude uses `~/.claude/skills`; Codex uses
-`~/.agents/skills` and `~/.codex/skills`.
+Agent-owned global skill directories live outside `HALO_HOME`, and Halo only
+reads them: Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills` and
+`~/.codex/skills` (see [Skills](./skills.md)).
 
 ## Layout
 
@@ -44,19 +44,24 @@ Each entry contains:
 | `agents` | Enabled values in stable `claude`, `codex` order. |
 
 The `agents` field is backward-compatible: a missing or empty value means a
-legacy Claude-only registration. Registry writes use a unique temporary file
-and rename; read-modify-write updates hold `registry.lock`.
+legacy Claude-only registration, and legacy `"kimi"` entries are ignored
+(resolving to `["claude", "codex"]` if `"kimi"` was the sole entry). Registry
+writes use a unique temporary file and rename; read-modify-write updates hold
+`registry.lock`.
 
 ## Managed paths
 
 | Agent | Store-backed paths | Virtual projections |
 |---|---|---|
 | Claude | `AGENTS.md`, `AGENTS.override.md`, `.agents/`, `CLAUDE.md`, `.claude/` | `CLAUDE.md` → `AGENTS.md`, `.claude/skills` → `.agents/skills` |
-| Codex | root `AGENTS.md`, root `AGENTS.override.md`, `.agents/` | — |
+| Codex | `AGENTS.md`, `AGENTS.override.md`, `.agents/` | — |
 
-Nested `AGENTS.md` and project `.codex/` remain in the repository. Enabled
-managed names are appended idempotently to `.git/info/exclude` for standard Git
-working trees.
+Only root-level `AGENTS.md` and `AGENTS.override.md` are managed; nested
+`AGENTS.md` files and project `.codex/` configuration, hooks, and rules remain
+ordinary repository files. Enabled managed names are appended idempotently to
+`.git/info/exclude` for standard Git working trees where `.git` is a directory
+(worktrees and submodules where `.git` is a file are skipped; see
+[Known limitations](../internals/routing-and-safety.md#known-limitations)).
 
 ## Environment
 
