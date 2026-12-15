@@ -1,7 +1,8 @@
 // Package mount provides the union FUSE filesystem that presents a repository
 // merged with its AI-context store, plus the mount/umount lifecycle.
 //
-// The union has two backing branches:
+// The default union has two backing branches. Multiple stores form a
+// read-only context index over the writable repository.
 //
 //	repo  — the real repository (read/write passthrough)
 //	store — the AI-context store holding canonical context files (AGENTS.md, .agents/)
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/alexrios/halo/internal/overlay"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 	"golang.org/x/sys/unix"
@@ -37,6 +39,9 @@ type Projection struct {
 
 // uroot holds the two backing branch roots shared by every node in the mount.
 type uroot struct {
+	index       overlay.Index
+	children    map[string][]fuse.DirEntry
+	stores      []string
 	repo        string
 	store       string
 	managed     []string
@@ -136,6 +141,14 @@ func (r *uroot) virtualChildren(parentRel string) []fuse.DirEntry {
 // resolve returns the backing absolute path for an existing rel path: physical
 // store first, then active projection into the store, then repo.
 func (r *uroot) resolve(rel string) (abs string, ok bool) {
+	if r.index != nil {
+		if f, ok := r.index[rel]; ok {
+			return f.Paths[0], true
+		}
+		path := filepath.Join(r.repo, rel)
+		_, err := os.Lstat(path)
+		return path, err == nil
+	}
 	s := filepath.Join(r.store, rel)
 	if _, err := os.Lstat(s); err == nil {
 		return s, true
@@ -174,6 +187,9 @@ func (r *uroot) createBranch(parentRel string) string {
 // one resolve() shows (including virtual projection directories, which belong
 // to the store).
 func (r *uroot) branchFor(parentRel, name string) string {
+	if r.index != nil {
+		return r.repo
+	} // context writes were rejected before routing
 	if parentRel == "" {
 		if slices.Contains(r.managed, name) {
 			return r.store
@@ -279,11 +295,17 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 		return nil, syscall.ENOENT
 	}
 	out.Attr.FromStat(&st)
+	if errno := n.root.attributes(rel, &out.Attr); errno != 0 {
+		return nil, errno
+	}
 	child := &node{root: n.root, rel: rel}
 	return n.NewInode(ctx, child, fs.StableAttr{Mode: typeBits(uint32(st.Mode))}), 0
 }
 
 func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	if n.root.index != nil {
+		return n.multiEntries()
+	}
 	seen := map[string]bool{}
 	var entries []fuse.DirEntry
 
@@ -347,10 +369,13 @@ func (n *node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) 
 		return syscall.ENOENT
 	}
 	out.FromStat(&st)
-	return 0
+	return n.root.attributes(n.rel, &out.Attr)
 }
 
 func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if n.root.protected(n.rel) {
+		return syscall.EROFS
+	}
 	abs, ok := n.root.resolve(n.rel)
 	if !ok {
 		if n.root.isVirtualDir(n.rel) {
@@ -418,6 +443,16 @@ func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn,
 }
 
 func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	if n.root.protected(n.rel) && flags&(syscall.O_ACCMODE|syscall.O_TRUNC|syscall.O_APPEND|syscall.O_CREAT) != 0 {
+		return nil, 0, syscall.EROFS
+	}
+	if f, ok := n.root.index[n.rel]; ok && !f.Dir && len(f.Paths) > 1 {
+		data, err := f.Read()
+		if err != nil {
+			return nil, 0, fs.ToErrno(err)
+		}
+		return markdownHandle(data), fuse.FOPEN_DIRECT_IO, 0
+	}
 	abs, ok := n.root.resolve(n.rel)
 	if !ok {
 		return nil, 0, syscall.ENOENT
@@ -430,6 +465,9 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 }
 
 func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if n.denyCreate(name) {
+		return nil, nil, 0, syscall.EROFS
+	}
 	rel := n.child(name)
 	abs, materialize := n.root.resolveCreate(n.rel, name)
 	if materialize {
@@ -453,6 +491,9 @@ func (n *node) Create(ctx context.Context, name string, flags uint32, mode uint3
 }
 
 func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.denyCreate(name) {
+		return nil, syscall.EROFS
+	}
 	rel := n.child(name)
 	abs, materialize := n.root.resolveCreate(n.rel, name)
 	if materialize {
@@ -476,6 +517,9 @@ func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.En
 // virtual projection root (e.g. CLAUDE.md projected from AGENTS.md) is refused
 // with EPERM so the canonical target is never removed accidentally.
 func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
+	if n.root.protected(n.child(name)) {
+		return syscall.EROFS
+	}
 	rel := n.child(name)
 	if _, exact, ok := n.root.mapProjected(rel); ok && exact {
 		return syscall.EPERM
@@ -488,6 +532,9 @@ func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if n.root.protected(n.child(name)) {
+		return syscall.EROFS
+	}
 	rel := n.child(name)
 	if _, exact, ok := n.root.mapProjected(rel); ok && exact {
 		return syscall.EPERM
@@ -503,6 +550,12 @@ func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
 }
 
 func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if n.root.protected(n.child(name)) {
+		return syscall.EROFS
+	}
+	if dst, ok := newParent.(*node); ok && dst.denyCreate(newName) {
+		return syscall.EROFS
+	}
 	// We don't support RENAME_EXCHANGE/RENAME_NOREPLACE: their atomic semantics
 	// can't be honored across the two branches, so reject any nonzero flags.
 	if flags != 0 {
@@ -576,10 +629,16 @@ func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 	if err != nil {
 		return nil, fs.ToErrno(err)
 	}
+	if n.root.storeLink(filepath.Dir(n.rel), target) {
+		return nil, syscall.EROFS
+	}
 	return []byte(target), 0
 }
 
 func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.denyCreate(name) || n.root.storeLink(n.rel, target) {
+		return nil, syscall.EROFS
+	}
 	rel := n.child(name)
 	abs, materialize := n.root.resolveCreate(n.rel, name)
 	if materialize {

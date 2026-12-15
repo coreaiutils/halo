@@ -258,7 +258,7 @@ func (a *App) selectedRepoDetail(repoID string, compact bool) {
 
 		// Tabs strip.
 		ui.Box().Style(s.Width(s.Fill), s.Padding(0, hPad)).Children(func() {
-			ui.Tabs(a.repoTab, "Overview", "AGENTS.md", "Store", "Skills").Label("Repository sections")
+			ui.Tabs(a.repoTab, "Overview", "AGENTS.md", "Store", "Skills", "Settings").Label("Repository sections")
 		})
 		ui.Divider().Style(dividerStyle)
 
@@ -269,6 +269,7 @@ func (a *App) selectedRepoDetail(repoID string, compact bool) {
 				func() { a.repoGuidanceTab(compact) },
 				func() { a.repoStoreTab(repoID, compact) },
 				func() { a.repoSkillsTab(compact) },
+				func() { a.repoSettingsTab(repoID) },
 			)
 		})
 	})
@@ -507,6 +508,9 @@ func (a *App) repoStoreTab(repoID string, compact bool) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(SpaceSM)).Children(func() {
 			ui.Text(func() string {
 				if r, ok := findRepoByID(a.repos.Get(), repoID); ok {
+					if len(r.Stores) > 1 {
+						return fmt.Sprintf("%d stores", len(r.Stores))
+					}
 					return shortenPath(r.Store)
 				}
 				return "Store"
@@ -526,7 +530,7 @@ func (a *App) repoStoreTab(repoID string, compact bool) {
 			func() {
 				ui.ScrollView().Focusable().FocusRingOffset(-2).Label("Store files").Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 					ui.Column().Style(cardStyle, s.Width(s.Fill), s.Padding(SpaceSM, SpaceLG), s.Gap(SpaceXS)).Children(func() {
-						ui.For(a.storeFiles, func(e StoreEntry) string { return e.RelPath }, func(e StoreEntry) {
+						ui.For(a.storeFiles, func(e StoreEntry) string { return fmt.Sprintf("%d/%s/%s", e.StoreNumber, e.Source, e.RelPath) }, func(e StoreEntry) {
 							ui.Row().Style(
 								s.Width(s.Fill),
 								s.Padding(SpaceSM, 0),
@@ -537,6 +541,9 @@ func (a *App) repoStoreTab(repoID string, compact bool) {
 								ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM), s.Grow(1)).Children(func() {
 									if e.IsDir {
 										neutralPill("dir")
+									}
+									if r, ok := findRepoByID(a.repos.Peek(), repoID); ok && len(r.Stores) > 1 {
+										neutralPill(fmt.Sprintf("#%d", e.StoreNumber))
 									}
 									ui.Text(e.RelPath).Style(monoTextStyle, s.MaxLines(1), s.Ellipsis("..."))
 								})

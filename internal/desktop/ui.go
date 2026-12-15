@@ -36,7 +36,7 @@ type App struct {
 	filteredRepos  *ui.Memo[[]RepoSummary]
 	selectedRepoID *ui.Signal[string]
 	repoListWidth  *ui.Signal[float32]
-	repoTab        *ui.Signal[int] // 0: Overview, 1: AGENTS.md, 2: Store, 3: Skills
+	repoTab        *ui.Signal[int] // 0: Overview, 1: AGENTS.md, 2: Store, 3: Skills, 4: Settings
 
 	// Selected repository detail state.
 	guidanceDoc    *ui.Signal[GuidanceDoc]
@@ -211,7 +211,9 @@ func (a *App) View() {
 
 	// Reload per-repo details whenever the selected repository changes.
 	ui.Watch(a.selectedRepoID.Get, func(id, prev string) {
-		if id == "" || id == prev {
+		// A preloaded document already has its store listing. A second
+		// asynchronous read could overwrite edits made during the initial frame.
+		if id == "" || id == prev || (prev == "" && a.guidanceDoc.Peek().RepoID == id) {
 			return
 		}
 		a.loadRepoDetails(c, id)

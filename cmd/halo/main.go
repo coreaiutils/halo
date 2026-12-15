@@ -9,6 +9,7 @@ import (
 // CLI is the halo command tree. Each subcommand lives in its own file and
 // implements a Run() method that kong dispatches to.
 type CLI struct {
+	Store  StoreCmd  `cmd:"" help:"Manage ordered context stores and conflicts."`
 	Init   InitCmd   `cmd:"" help:"Register the current repo with canonical context (AGENTS.md / .agents)."`
 	Claude ClaudeCmd `cmd:"" help:"Mount the union and launch claude inside it."`
 	Codex  CodexCmd  `cmd:"" help:"Mount the union and launch codex inside it."`

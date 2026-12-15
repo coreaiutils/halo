@@ -8,6 +8,7 @@ import (
 
 	"github.com/alexrios/halo/internal/agents"
 	"github.com/alexrios/halo/internal/mount"
+	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/skills"
 )
@@ -41,7 +42,9 @@ func (DoctorCmd) Run() error {
 		} else {
 			fmt.Printf("  agents:  %v\n", agents.Strings(enabled))
 		}
-		if fi, err := os.Stat(e.Store); err != nil || !fi.IsDir() {
+		if _, err := overlay.Build(e); err != nil {
+			fmt.Printf("  stores: INVALID (%v)\n", err)
+		} else if fi, err := os.Stat(e.Store); err != nil || !fi.IsDir() {
 			fmt.Println("  store:   MISSING")
 		} else {
 			fmt.Println("  store:   ok")

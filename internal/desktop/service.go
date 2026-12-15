@@ -17,6 +17,7 @@ import (
 
 	"github.com/alexrios/halo/internal/agents"
 	"github.com/alexrios/halo/internal/mount"
+	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/skills"
 	"github.com/alexrios/halo/internal/store"
@@ -43,6 +44,8 @@ func NewService(haloBin string) *Service {
 
 // RepoSummary describes a managed repository and its current store/mount state.
 type RepoSummary struct {
+	Stores          []string
+	Policy          string
 	ID              string
 	RealPath        string
 	Name            string
@@ -67,11 +70,13 @@ type GuidanceDoc struct {
 
 // StoreEntry describes a file or directory inside a repo's AI-context store.
 type StoreEntry struct {
-	RelPath string
-	Name    string
-	IsDir   bool
-	Size    int64
-	ModTime time.Time
+	Source      string
+	StoreNumber int
+	RelPath     string
+	Name        string
+	IsDir       bool
+	Size        int64
+	ModTime     time.Time
 }
 
 // AgentCheck reports whether a supported agent executable is available in PATH.
@@ -250,11 +255,13 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 			mountDir = current.Mount
 		}
 		saved = registry.Entry{
-			ID:       id,
-			RealPath: repo,
-			Store:    storeDir,
-			Mount:    mountDir,
-			Agents:   agents.Strings(merged),
+			ID:             id,
+			RealPath:       repo,
+			Store:          storeDir,
+			Stores:         reg.Entries[id].Stores,
+			ConflictPolicy: reg.Entries[id].ConflictPolicy,
+			Mount:          mountDir,
+			Agents:         agents.Strings(merged),
 		}
 		reg.Put(saved)
 		return nil
@@ -318,39 +325,42 @@ func (s *Service) ListStoreFiles(repoID string) ([]StoreEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(entry.Store); errors.Is(err, fs.ErrNotExist) {
-		return []StoreEntry{}, nil
-	} else if err != nil {
-		return nil, err
-	}
-
 	out := []StoreEntry{}
-	err = filepath.WalkDir(entry.Store, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	for i, root := range entry.StorePaths() {
+		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, err
 		}
-		if path == entry.Store {
+
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if path == root {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			out = append(out, StoreEntry{
+				Source: root, StoreNumber: i + 1,
+				RelPath: filepath.ToSlash(rel),
+				Name:    d.Name(),
+				IsDir:   d.IsDir(),
+				Size:    info.Size(),
+				ModTime: info.ModTime(),
+			})
 			return nil
-		}
-		rel, err := filepath.Rel(entry.Store, path)
-		if err != nil {
-			return err
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		out = append(out, StoreEntry{
-			RelPath: filepath.ToSlash(rel),
-			Name:    d.Name(),
-			IsDir:   d.IsDir(),
-			Size:    info.Size(),
-			ModTime: info.ModTime(),
 		})
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -366,6 +376,9 @@ func (s *Service) MountRepo(repoID string) error {
 		return nil
 	}
 	if err := mount.EngineAvailable(); err != nil {
+		return err
+	}
+	if _, err := overlay.Build(entry); err != nil {
 		return err
 	}
 	if err := validateEntrySurface(entry); err != nil {
@@ -811,10 +824,11 @@ func summarizeEntry(e registry.Entry) (RepoSummary, error) {
 		return RepoSummary{}, fmt.Errorf("registry entry for %s: %w", e.RealPath, err)
 	}
 	return RepoSummary{
-		ID:              e.ID,
-		RealPath:        e.RealPath,
-		Name:            filepath.Base(e.RealPath),
-		Store:           e.Store,
+		ID:       e.ID,
+		RealPath: e.RealPath,
+		Name:     filepath.Base(e.RealPath),
+		Store:    e.Store,
+		Stores:   e.StorePaths(), Policy: e.Policy(),
 		Mount:           e.Mount,
 		Mounted:         mount.Mounted(e.Mount),
 		Agents:          agents.Strings(enabled),

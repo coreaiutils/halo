@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alexrios/halo/internal/mount"
+	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 )
 
@@ -24,6 +25,9 @@ func (MountCmd) Run() error {
 	if mount.Mounted(ctx.entry.Mount) {
 		fmt.Printf("already mounted: %s\n", ctx.entry.Mount)
 		return nil
+	}
+	if _, err := overlay.Build(ctx.entry); err != nil {
+		return err
 	}
 	if err := mount.EngineAvailable(); err != nil {
 		return err
@@ -138,7 +142,7 @@ func (c *ServeCmd) Run() error {
 		signal(fmt.Sprintf("err: %v\n", err))
 		return err
 	}
-	server, err := mount.Mount(entry.RealPath, entry.Store, entry.Mount, managed, mountProjs)
+	server, err := mount.Mount(entry, managed, mountProjs)
 	if err != nil {
 		signal(fmt.Sprintf("err: %v\n", err))
 		return err

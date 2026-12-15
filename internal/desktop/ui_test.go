@@ -803,3 +803,20 @@ func TestUIKeyboardOnlyCompactResponsiveFlow(t *testing.T) {
 
 	assertNoUntracked(t, tt)
 }
+
+func TestMultiStoreSettings(t *testing.T) {
+	_, app, repo, _ := setupPopulatedUI(t)
+	tt := ui.NewTester(app.View, 1100, 720)
+	defer tt.Close()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Append Markdown"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, 3*time.Second, func() bool {
+		r, ok := findRepoByID(app.repos.Peek(), repo.ID)
+		return ok && r.Policy == "append"
+	})
+	assertNoUntracked(t, tt)
+}

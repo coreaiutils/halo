@@ -22,12 +22,24 @@ import (
 
 // Entry is one managed repository.
 type Entry struct {
+	Stores         []string `json:"stores,omitempty"` // ordered, including Store when configured
+	ConflictPolicy string   `json:"conflict_policy,omitempty"`
+
 	ID       string   `json:"id"`               // stable slug+hash derived from RealPath
 	RealPath string   `json:"real_path"`        // canonical absolute path of the repo
 	Store    string   `json:"store"`            // absolute path of the AI-context store
 	Mount    string   `json:"mount"`            // absolute path of the union mountpoint
 	Agents   []string `json:"agents,omitempty"` // enabled clients; missing means legacy Claude-only
 }
+
+func (e Entry) StorePaths() []string {
+	if len(e.Stores) == 0 {
+		return []string{e.Store}
+	}
+	return slices.Clone(e.Stores)
+}
+
+func (e Entry) Policy() string { return cmp.Or(e.ConflictPolicy, "block") }
 
 // Registry is the on-disk index of managed repos.
 type Registry struct {

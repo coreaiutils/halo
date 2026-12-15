@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexrios/halo/internal/registry"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
@@ -47,7 +48,12 @@ const mountTimeout = 10 * time.Second
 // Mount mounts the union of repo+store at mountpoint and starts serving in the
 // background. The returned server is live; call server.Unmount() to tear it
 // down or server.Wait() to block until it is unmounted.
-func Mount(repo, store, mountpoint string, managed []string, projections []Projection) (*fuse.Server, error) {
+func Mount(entry registry.Entry, managed []string, projections []Projection) (*fuse.Server, error) {
+	root, err := newUnion(entry, managed, projections)
+	if err != nil {
+		return nil, err
+	}
+	repo, mountpoint := entry.RealPath, entry.Mount
 	if err := os.MkdirAll(mountpoint, 0o755); err != nil {
 		return nil, err
 	}
@@ -67,7 +73,7 @@ func Mount(repo, store, mountpoint string, managed []string, projections []Proje
 	// Buffered so the goroutine can always send and exit even after we time out.
 	done := make(chan result, 1)
 	go func() {
-		server, err := fs.Mount(mountpoint, NewRoot(repo, store, managed, projections), opts)
+		server, err := fs.Mount(mountpoint, root, opts)
 		done <- result{server, err}
 	}()
 
