@@ -60,8 +60,7 @@ func overlaps(a, b string) bool {
 	return (errAB == nil && filepath.IsLocal(ab)) || (errBA == nil && filepath.IsLocal(ba))
 }
 
-// Build freezes membership until remount. File contents are read from the
-// original paths on demand. Single-store mounts retain their live routing.
+// Build indexes context files in store order and checks for conflicting paths.
 func Build(e registry.Entry) (Index, error) {
 	if e.Policy() != Block && e.Policy() != Append {
 		return nil, fmt.Errorf("unknown conflict policy %q", e.Policy())
@@ -70,29 +69,23 @@ func Build(e registry.Entry) (Index, error) {
 	if !slices.Contains(roots, e.Store) {
 		return nil, errors.New("the repository store must remain associated")
 	}
-	if len(roots) == 1 {
-		return nil, nil
-	}
 	index := Index{}
 	repo, err := Canonical(e.RealPath)
 	if err != nil {
 		return nil, err
 	}
-	reserved := []string{repo, e.Mount}
-	if mount, err := Canonical(e.Mount); err == nil {
-		reserved = append(reserved, mount)
-	}
+	reserved := []string{repo}
 	for _, root := range roots {
-		path, err := Canonical(root)
-		if err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(path)
+		info, err := os.Lstat(root)
 		if err != nil {
 			return nil, err
 		}
 		if !info.IsDir() {
-			return nil, fmt.Errorf("store %s is not a directory", path)
+			return nil, fmt.Errorf("expected a store directory at %s", root)
+		}
+		path, err := Canonical(root)
+		if err != nil {
+			return nil, err
 		}
 		for _, other := range reserved {
 			if otherInfo, err := os.Stat(other); overlaps(path, other) || (err == nil && os.SameFile(info, otherInfo)) {
@@ -105,7 +98,7 @@ func Build(e registry.Entry) (Index, error) {
 				return err
 			}
 			if !d.IsDir() && !d.Type().IsRegular() {
-				return fmt.Errorf("multi-store contexts require regular files or directories: %s", p)
+				return fmt.Errorf("context stores require regular files or directories: %s", p)
 			}
 			rel, err := filepath.Rel(path, p)
 			if err != nil {

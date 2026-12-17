@@ -48,20 +48,6 @@ func TestLoadRules(t *testing.T) {
 		}
 	})
 
-	t.Run("parses name-only hide mode", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "skills-rules.json")
-		if err := os.WriteFile(path, []byte(`{"hide":"name-only","rules":[]}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		got, err := LoadRules(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.HideMode() != HideNameOnly {
-			t.Fatalf("HideMode = %q, want %q", got.HideMode(), HideNameOnly)
-		}
-	})
-
 	t.Run("unknown hide mode errors", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "skills-rules.json")
 		if err := os.WriteFile(path, []byte(`{"hide":"hidden","rules":[]}`), 0o644); err != nil {

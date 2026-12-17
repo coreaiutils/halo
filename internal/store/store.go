@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Scaffold ensures the store exists and creates scaffoldName when none of this
@@ -69,41 +68,4 @@ func MoveIn(repoDir, storeDir string, managed []string) ([]string, error) {
 		moved = append(moved, name)
 	}
 	return moved, nil
-}
-
-// SeedExclude appends the managed names to <repo>/.git/info/exclude (idempotent)
-// so the union view stays git-clean if the agent runs git inside the mount. A
-// no-op when the repo is not a git working tree.
-func SeedExclude(repoDir string, managed []string) error {
-	infoDir := filepath.Join(repoDir, ".git", "info")
-	if fi, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil || !fi.IsDir() {
-		return nil // not a standard git repo; nothing to seed
-	}
-	if err := os.MkdirAll(infoDir, 0o755); err != nil {
-		return err
-	}
-	excludePath := filepath.Join(infoDir, "exclude")
-	existing := map[string]bool{}
-	if data, err := os.ReadFile(excludePath); err == nil {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			existing[strings.TrimSpace(line)] = true
-		}
-	}
-	var add []string
-	for _, name := range managed {
-		if !existing[name] {
-			add = append(add, name)
-		}
-	}
-	if len(add) == 0 {
-		return nil
-	}
-	f, err := os.OpenFile(excludePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	block := "\n# added by halo\n" + strings.Join(add, "\n") + "\n"
-	_, err = f.WriteString(block)
-	return err
 }

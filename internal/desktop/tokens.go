@@ -44,7 +44,6 @@ const (
 	DialogWidthWide      float32 = 480
 	DialogWidthCompact   float32 = 358
 	KeyLabelWidth        float32 = 96
-	ProjectionKeyWidth   float32 = 144
 	BorderThin           float32 = 1
 	BorderFocus          float32 = 2
 	OpacityMuted         float32 = 0.62

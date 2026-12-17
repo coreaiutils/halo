@@ -1,9 +1,11 @@
 package registry
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -46,7 +48,7 @@ func TestUpdatePersists(t *testing.T) {
 	const real = "/home/a/myrepo"
 	id := ID(real)
 	if err := Update(func(r *Registry) error {
-		r.Put(Entry{ID: id, RealPath: real, Store: "/s", Mount: "/m"})
+		r.Put(Entry{ID: id, RealPath: real, Store: "/s"})
 		return nil
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -60,7 +62,7 @@ func TestUpdatePersists(t *testing.T) {
 	if !ok {
 		t.Fatalf("entry %q not persisted across reload", id)
 	}
-	if got.RealPath != real || got.Store != "/s" || got.Mount != "/m" {
+	if got.RealPath != real || got.Store != "/s" {
 		t.Fatalf("entry mismatch after reload: %+v", got)
 	}
 }
@@ -92,5 +94,32 @@ func TestSaveProducesValidJSON(t *testing.T) {
 	matches, _ := filepath.Glob(filepath.Join(home, "registry-*.json.tmp"))
 	if len(matches) != 0 {
 		t.Fatalf("leftover temp files: %v", matches)
+	}
+}
+
+func TestLegacyRegistry(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HALO_HOME", home)
+	data := `{"entries":{"old":{"id":"old","real_path":"/r","mount":"/obsolete","store":"/s","stores":["/team","/s"],"conflict_policy":"append","agents":["codex"]}}}`
+	path := filepath.Join(home, "registry.json")
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := reg.ByRealPath("/r")
+	if !ok || e.ID != "old" || e.Store != "/s" || e.Policy() != "append" || !slices.Equal(e.StorePaths(), []string{"/team", "/s"}) || !slices.Equal(e.Agents, []string{"codex"}) {
+		t.Fatalf("lost registration: %+v", e)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != data {
+		t.Fatal("reading the legacy registry changed its contents")
+	}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || bytes.Contains(b, []byte(`"mount"`)) {
+		t.Fatalf("unexpected registry after save: %s (%v)", b, err)
 	}
 }

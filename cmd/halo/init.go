@@ -2,21 +2,16 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/alexrios/halo/internal/agents"
-	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/store"
 )
 
-// InitCmd registers the current repo and moves the canonical and enabled
-// agents' context surface into the store so the repo tree stays clean.
+// InitCmd registers the repo and moves its canonical context to the store.
 type InitCmd struct {
-	Agent string `name:"agent" enum:"claude,codex,all" default:"all" help:"Agent context to manage: claude, codex, or all."`
+	Agent string `name:"agent" enum:"codex,all" default:"codex" help:"Manage canonical context for Codex (all is an alias)."`
 }
 
 func (c *InitCmd) Run() error {
@@ -30,7 +25,6 @@ func (c *InitCmd) Run() error {
 	}
 	id := registry.ID(repo)
 	storeDir := registry.StorePath(home, id)
-	mountDir := registry.MountPath(home, id)
 
 	selection := c.Agent
 	if selection == "" {
@@ -51,12 +45,9 @@ func (c *InitCmd) Run() error {
 		if err != nil {
 			return fmt.Errorf("registry entry for %s: %w", repo, err)
 		}
-		storeDir, mountDir = existing.Store, existing.Mount
+		id, storeDir = existing.ID, existing.Store
 	}
 	merged := agents.Merge(enabled, selected)
-	if len(merged) != len(enabled) && mount.Mounted(mountDir) {
-		return fmt.Errorf("repo is mounted; run `halo umount` before enabling another agent")
-	}
 
 	selectedManaged, err := agents.Managed(selected)
 	if err != nil {
@@ -67,37 +58,13 @@ func (c *InitCmd) Run() error {
 		return err
 	}
 
-	// Canonicalize a newly-moved lone CLAUDE.md into AGENTS.md so the store has
-	// a single source of truth; Claude sees it via projection. If AGENTS.md
-	// already exists in the store, keep both without losing content.
-	promoted := false
-	if slices.Contains(moved, "CLAUDE.md") {
-		if _, err := os.Lstat(filepath.Join(storeDir, agents.CanonicalGuidance)); os.IsNotExist(err) {
-			if err := os.Rename(
-				filepath.Join(storeDir, "CLAUDE.md"),
-				filepath.Join(storeDir, agents.CanonicalGuidance),
-			); err != nil {
-				return fmt.Errorf("promote CLAUDE.md to %s: %w", agents.CanonicalGuidance, err)
-			}
-			promoted = true
-		}
-	}
-
 	created, err := store.Scaffold(
 		storeDir,
-		[]string{agents.CanonicalGuidance, "CLAUDE.md"},
+		[]string{agents.CanonicalGuidance},
 		agents.CanonicalGuidance,
 		agents.CanonicalScaffold,
 	)
 	if err != nil {
-		return err
-	}
-
-	allManaged, err := agents.Managed(merged)
-	if err != nil {
-		return err
-	}
-	if err := store.SeedExclude(repo, allManaged); err != nil {
 		return err
 	}
 
@@ -117,7 +84,6 @@ func (c *InitCmd) Run() error {
 			Store:          storeDir,
 			Stores:         reg.Entries[id].Stores,
 			ConflictPolicy: reg.Entries[id].ConflictPolicy,
-			Mount:          mountDir,
 			Agents:         agents.Strings(merged),
 		})
 		return nil
@@ -129,9 +95,6 @@ func (c *InitCmd) Run() error {
 	if len(moved) > 0 {
 		fmt.Printf("  moved into store (now invisible in repo): %s\n", strings.Join(moved, ", "))
 	}
-	if promoted {
-		fmt.Printf("  normalized CLAUDE.md -> %s (Claude sees it via automatic projection)\n", agents.CanonicalGuidance)
-	}
 	if created {
 		fmt.Printf("  created starter %s (edit with `halo edit`)\n", agents.CanonicalGuidance)
 	}
@@ -140,6 +103,6 @@ func (c *InitCmd) Run() error {
 	for _, kind := range merged {
 		cmds = append(cmds, fmt.Sprintf("`halo %s`", kind))
 	}
-	fmt.Printf("Next: %s (or `halo run <cmd>`) to work with the context mounted.\n", strings.Join(cmds, ", "))
+	fmt.Printf("Next: %s to start with the registered context.\n", strings.Join(cmds, ", "))
 	return nil
 }

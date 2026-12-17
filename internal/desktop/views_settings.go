@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/overlay"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -19,7 +18,7 @@ func (a *App) repoSettingsTab(id string) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(func() string {
 			r, _ := findRepoByID(a.repos.Get(), id)
-			return fmt.Sprintf("%t/%s/%s", r.Mounted, r.Policy, strings.Join(r.Stores, "\x00"))
+			return fmt.Sprintf("%s/%s", r.Policy, strings.Join(r.Stores, "\x00"))
 		}, func(_ string) {
 			r, ok := findRepoByID(a.repos.Peek(), id)
 			if !ok {
@@ -29,7 +28,7 @@ func (a *App) repoSettingsTab(id string) {
 			report := func(err error) { c.Post(func() { failure.Set(err.Error()) }) }
 			save := func(paths []string, policy string) {
 				go func() {
-					if err := mount.ConfigureStores(id, r.Stores, paths, policy); err != nil {
+					if err := overlay.ConfigureStores(id, r.Stores, paths, policy); err != nil {
 						report(err)
 						return
 					}
@@ -44,16 +43,11 @@ func (a *App) repoSettingsTab(id string) {
 						if policy == overlay.Append {
 							label = "Append Markdown"
 						}
-						ui.Button(label).Disabled(func() bool { return r.Mounted || r.Policy == policy }).OnClick(func() { save(r.Stores, policy) }).Style(secondaryButtonStyle, s.When(func() bool { return r.Policy == policy }, primaryButtonStyle))
+						ui.Button(label).Disabled(func() bool { return r.Policy == policy }).OnClick(func() { save(r.Stores, policy) }).Style(secondaryButtonStyle, s.When(func() bool { return r.Policy == policy }, primaryButtonStyle))
 					}
 				})
 				ui.Text("Stores in reading order").Style(sectionTitleStyle)
-				if r.Mounted {
-					ui.Text("Unmount to change settings.").Style(mutedTextStyle)
-				}
-				if len(r.Stores) > 1 {
-					ui.Text("Read-only overlay. Open a store to edit its files.").Style(mutedTextStyle)
-				}
+				ui.Text("Changes apply to new Codex sessions.").Style(mutedTextStyle)
 				ui.Show(func() bool { return failure.Get() != "" }, func() { ui.Text(failure.Get).Style(s.Width(s.Fill), s.FontSize(TypeSM)) })
 				for i, path := range r.Stores {
 					ui.Column().Style(cardStyle, s.Width(s.Fill), s.Padding(SpaceMD), s.Gap(SpaceSM)).Children(func() {
@@ -75,15 +69,15 @@ func (a *App) repoSettingsTab(id string) {
 								paths[i], paths[j] = paths[j], paths[i]
 								save(paths, r.Policy)
 							}
-							ui.Button("Up").Disabled(func() bool { return r.Mounted || i == 0 }).OnClick(func() { move(i - 1) }).Style(secondaryButtonStyle)
-							ui.Button("Down").Disabled(func() bool { return r.Mounted || i == len(r.Stores)-1 }).OnClick(func() { move(i + 1) }).Style(secondaryButtonStyle)
+							ui.Button("Up").Disabled(func() bool { return i == 0 }).OnClick(func() { move(i - 1) }).Style(secondaryButtonStyle)
+							ui.Button("Down").Disabled(func() bool { return i == len(r.Stores)-1 }).OnClick(func() { move(i + 1) }).Style(secondaryButtonStyle)
 							if path != r.Store {
-								ui.Button("Remove").Disabled(func() bool { return r.Mounted }).OnClick(func() { save(slices.Delete(slices.Clone(r.Stores), i, i+1), r.Policy) }).Style(secondaryButtonStyle)
+								ui.Button("Remove").OnClick(func() { save(slices.Delete(slices.Clone(r.Stores), i, i+1), r.Policy) }).Style(secondaryButtonStyle)
 							}
 						})
 					})
 				}
-				ui.Button("Add Store").Disabled(func() bool { return r.Mounted }).OnClick(func() {
+				ui.Button("Add Store").OnClick(func() {
 					go func() {
 						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "Select Context Store", Directory: true})
 						if err != nil {

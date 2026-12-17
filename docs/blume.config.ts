@@ -3,7 +3,7 @@ import { defineConfig } from "blume";
 export default defineConfig({
   title: "halo",
   description:
-    "Documentation for halo: keep canonical AI context (AGENTS.md / .agents) out of your repository while Claude Code, Codex, and any CLI agent still see it through an in-process FUSE union mount.",
+    "Keep canonical context outside the repository with native Codex sessions on macOS and Linux.",
   content: {
     root: ".",
   },

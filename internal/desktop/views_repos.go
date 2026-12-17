@@ -72,15 +72,6 @@ func (a *App) repoListPane(compact bool) {
 				ui.List(a.filteredRepos, func(r RepoSummary) string { return r.ID }, func(r RepoSummary, row ui.ListRow) {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(SpaceXS)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(SpaceSM)).Children(func() {
-							ui.Box().Style(
-								s.Width(SpaceSM),
-								s.Height(SpaceSM),
-								s.Radius(RadiusPill),
-								s.NoShrink(true),
-								s.When(func() bool { return !row.Selected() && r.Mounted }, s.Background(ColorAccent)),
-								s.When(func() bool { return !row.Selected() && !r.Mounted }, s.Background(ColorBorder)),
-								s.When(row.Selected, s.Background(ColorSurface)),
-							)
 							ui.Text(r.Name).Style(
 								s.FontSize(TypeSM),
 								s.FontWeight(s.Semibold),
@@ -186,14 +177,8 @@ func (a *App) repoDetailPane(compact bool) {
 }
 
 func (a *App) selectedRepoDetail(repoID string, compact bool) {
-	c := ui.Current()
-
 	repoLookup := func() (RepoSummary, bool) {
 		return findRepoByID(a.repos.Get(), repoID)
-	}
-	isMounted := func() bool {
-		r, ok := repoLookup()
-		return ok && r.Mounted
 	}
 
 	hPad := SpaceXL
@@ -209,51 +194,23 @@ func (a *App) selectedRepoDetail(repoID string, compact bool) {
 			s.Gap(SpaceSM),
 		).Children(func() {
 			if compact {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(SpaceSM)).Children(func() {
-					ui.Button("<- Repos").
-						Label("Back to repositories").
-						OnClick(func() {
-							a.mobileShowDetail.Set(false)
-						}).
-						Style(secondaryButtonStyle, s.FontSize(TypeXS), s.Padding(SpaceXS, SpaceSM), s.NoShrink(true))
-
-					a.mountActionButton(c, repoID, isMounted)
-				})
+				ui.Button("<- Repos").
+					Label("Back to repositories").
+					OnClick(func() { a.mobileShowDetail.Set(false) }).
+					Style(secondaryButtonStyle, s.FontSize(TypeXS), s.Padding(SpaceXS, SpaceSM), s.NoShrink(true))
 			}
-
-			ui.Row().Style(
-				s.Width(s.Fill),
-				s.Align(s.Center),
-				s.Justify(s.SpaceBetween),
-				s.Gap(SpaceMD),
-			).Children(func() {
-				ui.Column().Style(s.Gap(SpaceXS), s.Grow(1)).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM), s.Wrap(true)).Children(func() {
-						ui.Text(func() string {
-							if r, ok := repoLookup(); ok {
-								return r.Name
-							}
-							return repoID
-						}).Style(pageTitleStyle, s.MaxLines(1), s.Ellipsis("..."))
-
-						ui.Show(
-							isMounted,
-							func() { statusPill("Mounted", true) },
-							func() { statusPill("Unmounted", false) },
-						)
-					})
-					ui.Text(func() string {
-						if r, ok := repoLookup(); ok {
-							return shortenPath(r.RealPath)
-						}
-						return ""
-					}).Style(monoMutedStyle, s.MaxLines(1), s.Ellipsis("..."))
-				})
-
-				if !compact {
-					a.mountActionButton(c, repoID, isMounted)
+			ui.Text(func() string {
+				if r, ok := repoLookup(); ok {
+					return r.Name
 				}
-			})
+				return repoID
+			}).Style(pageTitleStyle, s.MaxLines(1), s.Ellipsis("..."))
+			ui.Text(func() string {
+				if r, ok := repoLookup(); ok {
+					return shortenPath(r.RealPath)
+				}
+				return ""
+			}).Style(monoMutedStyle, s.MaxLines(1), s.Ellipsis("..."))
 		})
 
 		// Tabs strip.
@@ -275,44 +232,6 @@ func (a *App) selectedRepoDetail(repoID string, compact bool) {
 	})
 }
 
-func (a *App) mountActionButton(c *ui.Context, repoID string, isMounted func() bool) {
-	// Persistent Mount / Unmount button so focus is never lost across mount flips.
-	var mountBtn ui.Element
-	mountBtn = ui.Button(func() string {
-		mounted := isMounted()
-		if a.mountBusy.Get() {
-			if mounted {
-				return "Unmounting..."
-			}
-			return "Mounting..."
-		}
-		if mounted {
-			return "Unmount"
-		}
-		return "Mount"
-	}).Label(func() string {
-		if isMounted() {
-			return "Unmount"
-		}
-		return "Mount"
-	}).Disabled(a.mountBusy).
-		OnClick(func() {
-			wasFocused := mountBtn.Focused()
-			r, ok := findRepoByID(a.repos.Peek(), repoID)
-			currentlyMounted := ok && r.Mounted
-			a.toggleMount(c, repoID, currentlyMounted, func() {
-				if wasFocused {
-					mountBtn.Focus(ui.FocusOptions{FocusVisible: true})
-				}
-			})
-		}).
-		Style(
-			s.NoShrink(true),
-			s.When(func() bool { return !isMounted() }, primaryButtonStyle),
-			s.When(isMounted, secondaryButtonStyle),
-		)
-}
-
 func (a *App) repoOverviewTab(repoID string, compact bool) {
 	hPad := SpaceXL
 	if compact {
@@ -332,7 +251,7 @@ func (a *App) repoOverviewTab(repoID string, compact bool) {
 				if !ok {
 					return ""
 				}
-				return fmt.Sprintf("%s|%v|%v|%v|%v|%v", r.ID, r.Mounted, r.HasCanonical, r.HasLegacyClaude, r.StoreExists, r.Agents)
+				return fmt.Sprintf("%s|%v|%v|%v", r.ID, r.HasCanonical, r.StoreExists, r.Agents)
 			}, func(_ string) {
 				r, ok := findRepoByID(a.repos.Peek(), repoID)
 				if !ok {
@@ -344,7 +263,6 @@ func (a *App) repoOverviewTab(repoID string, compact bool) {
 					ui.Text("Locations").Style(sectionTitleStyle)
 					keyValueRow("Repository", shortenPath(r.RealPath), compact)
 					keyValueRow("Store", shortenPath(r.Store), compact)
-					keyValueRow("Mount", shortenPath(r.Mount), compact)
 				})
 
 				// Agents & Guidance status card.
@@ -367,20 +285,10 @@ func (a *App) repoOverviewTab(repoID string, compact bool) {
 						} else {
 							strongPill("AGENTS.md missing")
 						}
-						if r.HasLegacyClaude {
-							strongPill("CLAUDE.md legacy")
-						}
 						if !r.StoreExists {
 							strongPill("Store missing")
 						}
 					})
-				})
-
-				// FUSE projection mapping card.
-				ui.Column().Style(cardStyle, s.Width(s.Fill)).Children(func() {
-					ui.Text("Projections").Style(sectionTitleStyle)
-					projectionRow("CLAUDE.md", "AGENTS.md", compact)
-					projectionRow(".claude/skills", ".agents/skills", compact)
 				})
 			})
 		})
@@ -421,10 +329,6 @@ func (a *App) repoGuidanceTab(compact bool) {
 					}
 					return shortenPath(p)
 				}).Style(monoMutedStyle, s.MaxLines(1), s.Ellipsis("..."))
-
-				ui.Show(func() bool { return a.guidanceDoc.Get().HasLegacyClaude }, func() {
-					strongPill("Legacy CLAUDE.md")
-				})
 			})
 
 			ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM), s.NoShrink(true)).Children(func() {
@@ -640,26 +544,5 @@ func keyPillsRow(label string, compact bool, pills func()) {
 			s.NoShrink(true),
 		)
 		ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM), s.Wrap(true), s.Grow(1)).Children(pills)
-	})
-}
-
-func projectionRow(projected, target string, compact bool) {
-	if compact {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(SpaceSM), s.Wrap(true)).Children(func() {
-			ui.Text(projected).Style(monoTextStyle, s.NoShrink(true))
-			ui.Text("->").Style(monoMutedStyle, s.NoShrink(true))
-			ui.Text(target).Style(monoTextStyle)
-		})
-		return
-	}
-
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(SpaceMD)).Children(func() {
-		ui.Text(projected).Style(
-			monoTextStyle,
-			s.Width(ProjectionKeyWidth),
-			s.NoShrink(true),
-		)
-		ui.Text("->").Style(monoMutedStyle, s.NoShrink(true))
-		ui.Text(target).Style(monoTextStyle, s.Grow(1))
 	})
 }

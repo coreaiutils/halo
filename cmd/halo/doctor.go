@@ -1,26 +1,29 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
+	"time"
 
 	"github.com/alexrios/halo/internal/agents"
-	"github.com/alexrios/halo/internal/mount"
+	"github.com/alexrios/halo/internal/native"
 	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/skills"
 )
 
-// DoctorCmd checks FUSE, supported agent executables, and per-repo health.
+// DoctorCmd checks native capabilities, agent executables and per-repo health.
 type DoctorCmd struct{}
 
 func (DoctorCmd) Run() error {
-	if err := mount.EngineAvailable(); err != nil {
-		fmt.Printf("FUSE engine: NOT available (%v) — --lite still works\n", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := native.CheckCodex(ctx, ""); err != nil {
+		fmt.Printf("native API:  unavailable (%v)\n", err)
 	} else {
-		fmt.Println("FUSE engine: ok")
+		fmt.Println("native API:  ok (external skills and instructions)")
 	}
 	for _, kind := range agents.All() {
 		spec, _ := agents.Get(kind)
@@ -44,12 +47,12 @@ func (DoctorCmd) Run() error {
 		}
 		if _, err := overlay.Build(e); err != nil {
 			fmt.Printf("  stores: INVALID (%v)\n", err)
-		} else if fi, err := os.Stat(e.Store); err != nil || !fi.IsDir() {
-			fmt.Println("  store:   MISSING")
 		} else {
 			fmt.Println("  store:   ok")
 		}
-		fmt.Printf("  mounted: %v\n", mount.Mounted(e.Mount))
+		if err := native.CheckRoot(e.RealPath); err != nil {
+			fmt.Printf("  native:  blocked (%v)\n", err)
+		}
 	}
 
 	home, err := registry.Home()
@@ -88,9 +91,6 @@ func checkSkills(home string) error {
 		}
 		if cfg == nil {
 			continue
-		}
-		if spec.Kind == agents.Codex && cfg.HideMode() != skills.HideOff {
-			issues = append(issues, fmt.Sprintf("%s: codex only supports hide %q", spec.RulesFile, skills.HideOff))
 		}
 		for _, r := range cfg.Rules {
 			for _, name := range r.Skills {

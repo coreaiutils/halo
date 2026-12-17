@@ -1,5 +1,5 @@
 // Package registry tracks the repos halo manages and where their AI-context
-// stores and mountpoints live. State is a single JSON file under ~/.halo so the
+// stores live. State is a single JSON file under ~/.halo so the
 // real repositories stay pristine.
 package registry
 
@@ -28,8 +28,7 @@ type Entry struct {
 	ID       string   `json:"id"`               // stable slug+hash derived from RealPath
 	RealPath string   `json:"real_path"`        // canonical absolute path of the repo
 	Store    string   `json:"store"`            // absolute path of the AI-context store
-	Mount    string   `json:"mount"`            // absolute path of the union mountpoint
-	Agents   []string `json:"agents,omitempty"` // enabled clients; missing means legacy Claude-only
+	Agents   []string `json:"agents,omitempty"` // client list, optional in older registries
 }
 
 func (e Entry) StorePaths() []string {
@@ -83,9 +82,6 @@ func ID(realPath string) string {
 
 // StorePath returns the store directory for a repo id.
 func StorePath(home, id string) string { return filepath.Join(home, "store", id) }
-
-// MountPath returns the mountpoint for a repo id.
-func MountPath(home, id string) string { return filepath.Join(home, "mnt", id) }
 
 // Load reads the registry, returning an empty one if it does not exist yet.
 func Load() (*Registry, error) {

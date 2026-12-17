@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexrios/halo/internal/native"
 	"github.com/alexrios/halo/internal/registry"
 )
 
@@ -19,7 +20,7 @@ func TestMultiStoreCLI(t *testing.T) {
 	for range 2 {
 		repo := repoDir(t)
 		t.Chdir(repo)
-		e := registry.Entry{ID: registry.ID(repo), RealPath: repo, Store: t.TempDir(), Mount: t.TempDir()}
+		e := registry.Entry{ID: registry.ID(repo), RealPath: repo, Store: t.TempDir()}
 		if err := os.WriteFile(filepath.Join(e.Store, "AGENTS.md"), []byte("local"), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -54,18 +55,18 @@ func TestMultiStoreCLI(t *testing.T) {
 			t.Fatal("conflict accepted")
 		}
 		check("append", shared, e.Store)
-		if err := (&RunCmd{Lite: true, Command: "true"}).Run(); err == nil || !strings.Contains(err.Error(), "require FUSE") {
-			t.Fatal(err)
-		}
-		// A conflict introduced after configuration must abort the launcher,
-		// even when the user did not pass --fuse-only.
+		// A conflict introduced after configuration must abort native setup.
 		for _, root := range []string{shared, e.Store} {
 			if err := os.WriteFile(filepath.Join(root, "settings.json"), nil, 0644); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := (&RunCmd{Command: "true"}).Run(); err == nil || !strings.Contains(err.Error(), "multiple stores require FUSE") {
+		ctx, err := load()
+		if err != nil {
 			t.Fatal(err)
+		}
+		if err := native.Project(ctx.entry, filepath.Join(t.TempDir(), "snapshot")); err == nil || !strings.Contains(err.Error(), "settings.json") {
+			t.Fatalf("missing context conflict: %v", err)
 		}
 		if err := os.Remove(filepath.Join(shared, "settings.json")); err != nil {
 			t.Fatal(err)

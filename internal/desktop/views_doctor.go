@@ -71,7 +71,7 @@ func (a *App) doctorView(compact bool) {
 						return "loading"
 					}
 					r := a.doctorReport.Get()
-					return fmt.Sprintf("%v|%v|%s|%d|%d|%d", r.Healthy, r.FuseOK, r.FuseError, len(r.Agents), len(r.Repos), len(r.SkillIssues))
+					return fmt.Sprint(r)
 				}, func(state string) {
 					if state == "loading" {
 						ui.Row().Style(cardStyle, s.Width(s.Fill), s.Align(s.Center), s.Gap(SpaceMD)).Children(func() {
@@ -89,31 +89,9 @@ func (a *App) doctorView(compact bool) {
 }
 
 func (a *App) doctorContent(rep DoctorReport, compact bool) {
-	// 1. System & Agent CLIs card.
+	// 1. Codex CLI card.
 	ui.Column().Style(cardStyle, s.Width(s.Fill), s.Gap(SpaceMD)).Children(func() {
-		ui.Text("System & Agent CLIs").Style(sectionTitleStyle)
-
-		// FUSE row.
-		ui.Row().Style(
-			s.Width(s.Fill),
-			s.Align(s.Center),
-			s.Justify(s.SpaceBetween),
-			s.Gap(SpaceSM),
-		).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM), s.Grow(1)).Children(func() {
-				statusDot(rep.FuseOK)
-				ui.Text("FUSE Mount Engine").Style(rowTitleStyle)
-			})
-			if rep.FuseOK {
-				strongPill("Available")
-			} else {
-				strongPill("Unavailable")
-			}
-		})
-		if !rep.FuseOK && rep.FuseError != "" {
-			errorNotice(rep.FuseError)
-		}
-
+		ui.Text("Codex CLI").Style(sectionTitleStyle)
 		if len(rep.Agents) > 0 {
 			ui.Divider().Style(dividerStyle)
 			for _, ag := range rep.Agents {
@@ -126,7 +104,7 @@ func (a *App) doctorContent(rep DoctorReport, compact bool) {
 					ui.Column().Style(s.Gap(SpaceXS), s.Grow(1)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(SpaceSM)).Children(func() {
 							statusDot(ag.Available)
-							ui.Text(fmt.Sprintf("%s (%s)", ag.Kind, ag.Executable)).Style(rowTitleStyle)
+							ui.Text(ag.Executable).Style(rowTitleStyle)
 						})
 						if ag.Available && ag.Path != "" {
 							ui.Text(ag.Path).Style(monoMutedStyle, s.MaxLines(1), s.Ellipsis("..."))
@@ -188,11 +166,6 @@ func (a *App) doctorRepoRow(rh RepoHealth, compact bool) {
 		for _, ag := range rh.Agents {
 			neutralPill(ag)
 		}
-		if rh.Mounted {
-			statusPill("Mounted", true)
-		} else {
-			neutralPill("Unmounted")
-		}
 		if rh.StoreExists {
 			neutralPill("Store OK")
 		} else {
@@ -221,6 +194,9 @@ func (a *App) doctorRepoRow(rh RepoHealth, compact bool) {
 
 		if rh.AgentsError != "" {
 			errorNotice(rh.AgentsError)
+		}
+		if rh.NativeError != "" {
+			errorNotice(rh.NativeError)
 		}
 	})
 }

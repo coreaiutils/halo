@@ -44,7 +44,6 @@ type App struct {
 	guidanceSaved  *ui.Signal[string]
 	guidanceDirty  *ui.Memo[bool]
 	savingGuidance *ui.Signal[bool]
-	mountBusy      *ui.Signal[bool]
 	storeFiles     *ui.Signal[[]StoreEntry]
 	repoSkills     *ui.Signal[[]AgentSkillsReport]
 
@@ -73,7 +72,7 @@ type App struct {
 // NewApp constructs a Halo desktop UI state container backed by svc.
 func NewApp(svc *Service) *App {
 	if svc == nil {
-		svc = NewService("")
+		svc = &Service{}
 	}
 	a := &App{
 		svc:              svc,
@@ -91,7 +90,6 @@ func NewApp(svc *Service) *App {
 		guidanceDraft:    ui.NewSignal(""),
 		guidanceSaved:    ui.NewSignal(""),
 		savingGuidance:   ui.NewSignal(false),
-		mountBusy:        ui.NewSignal(false),
 		storeFiles:       ui.NewSignalFunc[[]StoreEntry](nil, nil),
 		repoSkills:       ui.NewSignalFunc[[]AgentSkillsReport](nil, nil),
 		globalSkills:     ui.NewSignalFunc[[]AgentSkillsReport](nil, nil),
@@ -732,44 +730,6 @@ func (a *App) submitAddRepo(c *ui.Context, onError func()) {
 			a.selectedRepoID.Set(summary.ID)
 			c.Toast(fmt.Sprintf("Added %s", summary.Name))
 			a.loadRepoDetails(c, summary.ID)
-		})
-	}()
-}
-
-func (a *App) toggleMount(c *ui.Context, repoID string, currentlyMounted bool, onDone func()) {
-	if a.mountBusy.Peek() {
-		return
-	}
-	a.mountBusy.Set(true)
-	go func() {
-		var err error
-		if currentlyMounted {
-			err = a.svc.UmountRepo(repoID)
-		} else {
-			err = a.svc.MountRepo(repoID)
-		}
-		repos, listErr := a.svc.ListRepos()
-		c.Post(func() {
-			a.mountBusy.Set(false)
-			if err != nil {
-				action := "Mount"
-				if currentlyMounted {
-					action = "Unmount"
-				}
-				c.AddToast(ui.Toast{Title: action + " failed", Description: err.Error(), Type: "error"})
-			} else {
-				if listErr == nil {
-					a.repos.Set(repos)
-				}
-				if currentlyMounted {
-					c.Toast("Repository unmounted")
-				} else {
-					c.Toast("Repository mounted")
-				}
-			}
-			if onDone != nil {
-				c.Post(onDone)
-			}
 		})
 	}()
 }
