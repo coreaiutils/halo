@@ -1,4 +1,4 @@
-//go:build nativeprobe && darwin && cgo
+//go:build nativeprobe && (darwin || linux) && cgo
 
 package native
 

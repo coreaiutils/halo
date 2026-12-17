@@ -7,10 +7,17 @@ The same native workflow applies on macOS and Linux.
 
 ## Reproduce
 
-The integration tests require macOS, cgo, Git and Codex CLI. They build
+The integration tests require macOS or Linux, cgo, Git, Bash and Codex CLI. They build
 the Halo executable, create disposable homes, repositories and stores,
 and use a loopback provider with programmed tool responses. The real
 Codex tool runner executes the actions. No model inference is required.
+
+The probes use FSEvents and kqueue on macOS and inotify on Linux.
+On Linux, run `codex sandbox -- /bin/echo ok` from a writable checkout
+to verify that Codex can start a sandboxed command independently of Halo.
+If this fails with `bwrap: loopback: Failed RTM_NEWADDR`, check that
+the distribution's `bubblewrap` package is installed and its AppArmor
+profile covers the executable. See the [Codex sandbox setup](https://developers.openai.com/codex/concepts/sandboxing/).
 
 ```sh
 mise exec -- go test -tags nativeprobe -race -count=1 -v ./experiments/native

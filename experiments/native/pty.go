@@ -1,9 +1,14 @@
-//go:build nativeprobe && darwin && cgo
+//go:build nativeprobe && (darwin || linux) && cgo
 
 package native
 
 /*
+#cgo linux LDFLAGS: -lutil
+#ifdef __linux__
+#include <pty.h>
+#else
 #include <util.h>
+#endif
 static int terminal(int *master,int *slave){
  struct winsize size = {.ws_row=42,.ws_col=142};
  return openpty(master,slave,NULL,NULL,&size);

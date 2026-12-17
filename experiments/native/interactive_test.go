@@ -1,4 +1,4 @@
-//go:build nativeprobe && darwin && cgo
+//go:build nativeprobe && (darwin || linux) && cgo
 
 package native
 
@@ -14,7 +14,7 @@ func TestInteractive(t *testing.T) {
 	c := record(t)
 	c.register(t, bin, false)
 	cmd := c.command(t, bin, "codex")
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "SHELL=/bin/zsh")
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "SHELL=/bin/bash")
 	master, slave := terminal(t)
 	defer master.Close()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave

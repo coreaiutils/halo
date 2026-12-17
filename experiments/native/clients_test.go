@@ -1,4 +1,4 @@
-//go:build nativeprobe && darwin && cgo
+//go:build nativeprobe && (darwin || linux) && cgo
 
 package native
 
@@ -210,7 +210,7 @@ func TestCodexClient(t *testing.T) {
 	b, err := os.ReadFile(p.repo + "/agent.txt")
 	must(t, err)
 	if strings.TrimSpace(string(b)) != "halo" || !wait() {
-		t.Fatal("missing agent write or FSEvent")
+		t.Fatal("missing agent write or filesystem notification")
 	}
 	waitDir()
 	must(t, p.command(t, "codex", control...).Run())
