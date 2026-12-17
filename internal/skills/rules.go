@@ -13,13 +13,8 @@ import (
 	"os"
 )
 
-// Hide modes: how a skill that isn't selected is hidden from a session.
-const (
-	// HideOff removes the skill from the session entirely.
-	HideOff = "off"
-	// HideNameOnly keeps only the skill's name in the listing (Claude only).
-	HideNameOnly = "name-only"
-)
+// HideOff hides unselected skills entirely.
+const HideOff = "off"
 
 // Rule maps a repo-tree signal to the skills it should pull in. Match is
 // interpreted as documented on Select; Contains, if set, additionally
@@ -33,7 +28,7 @@ type Rule struct {
 
 // Config is the on-disk shape of a rules file.
 type Config struct {
-	// Hide is HideOff (the default when empty) or HideNameOnly.
+	// Hide defaults to off.
 	Hide  string `json:"hide,omitempty"`
 	Rules []Rule `json:"rules"`
 }
@@ -61,8 +56,8 @@ func LoadRules(path string) (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if mode := cfg.HideMode(); mode != HideOff && mode != HideNameOnly {
-		return nil, fmt.Errorf("%s: hide must be %q or %q, got %q", path, HideOff, HideNameOnly, cfg.Hide)
+	if cfg.HideMode() != HideOff {
+		return nil, fmt.Errorf("%s: hide must be %q, got %q", path, HideOff, cfg.Hide)
 	}
 	return &cfg, nil
 }

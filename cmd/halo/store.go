@@ -2,10 +2,8 @@ package main
 
 import (
 	"fmt"
-
 	"slices"
 
-	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/overlay"
 )
 
@@ -56,7 +54,7 @@ func (c StoreAddCmd) Run() error {
 		return err
 	}
 	e := ctx.entry
-	return mount.ConfigureStores(e.ID, e.StorePaths(), append(e.StorePaths(), path), e.Policy())
+	return overlay.ConfigureStores(e.ID, e.StorePaths(), append(e.StorePaths(), path), e.Policy())
 }
 
 func (c StoreRemoveCmd) Run() error {
@@ -68,7 +66,7 @@ func (c StoreRemoveCmd) Run() error {
 	if c.Number < 1 || c.Number > len(e.StorePaths()) {
 		return fmt.Errorf("invalid store number %d", c.Number)
 	}
-	return mount.ConfigureStores(e.ID, e.StorePaths(), slices.Delete(e.StorePaths(), c.Number-1, c.Number), e.Policy())
+	return overlay.ConfigureStores(e.ID, e.StorePaths(), slices.Delete(e.StorePaths(), c.Number-1, c.Number), e.Policy())
 }
 
 func (c StoreReorderCmd) Run() error {
@@ -89,7 +87,7 @@ func (c StoreReorderCmd) Run() error {
 	if len(order) != len(paths) {
 		return fmt.Errorf("specify all %d stores", len(paths))
 	}
-	return mount.ConfigureStores(e.ID, e.StorePaths(), order, e.Policy())
+	return overlay.ConfigureStores(e.ID, e.StorePaths(), order, e.Policy())
 }
 
 func (c StorePolicyCmd) Run() error {
@@ -98,5 +96,5 @@ func (c StorePolicyCmd) Run() error {
 		return err
 	}
 	e := ctx.entry
-	return mount.ConfigureStores(e.ID, e.StorePaths(), e.StorePaths(), c.Policy)
+	return overlay.ConfigureStores(e.ID, e.StorePaths(), e.StorePaths(), c.Policy)
 }

@@ -8,9 +8,17 @@ import (
 	"testing"
 
 	"github.com/alexrios/halo/internal/agents"
-	"github.com/alexrios/halo/internal/mount"
 	"github.com/alexrios/halo/internal/registry"
 )
+
+func TestMain(m *testing.M) {
+	// A late UI callback must never fall back to the developer's Halo home
+	// after a test restores its temporary HALO_HOME.
+	if err := os.Setenv("HALO_HOME", os.DevNull); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 func newTestService(t *testing.T) (*Service, string, string) {
 	t.Helper()
@@ -65,59 +73,29 @@ func TestInitAndListRepos(t *testing.T) {
 	if summaryA.Name != "alpha" {
 		t.Errorf("Name = %q, want alpha", summaryA.Name)
 	}
-	if !summaryA.StoreExists || !summaryA.HasCanonical || summaryA.HasLegacyClaude {
+	if !summaryA.StoreExists || !summaryA.HasCanonical {
 		t.Errorf("unexpected store flags: %+v", summaryA)
 	}
-	if !slices.Equal(summaryA.Agents, []string{"claude", "codex"}) {
-		t.Errorf("Agents = %v, want [claude codex]", summaryA.Agents)
+	if !slices.Equal(summaryA.Agents, []string{"codex"}) {
+		t.Errorf("Agents = %v, want [codex]", summaryA.Agents)
 	}
-	if summaryA.Mounted {
-		t.Errorf("expected unmounted")
-	}
-
-	excludeData, err := os.ReadFile(filepath.Join(repoA, ".git", "info", "exclude"))
-	if err != nil {
-		t.Fatalf("read git exclude: %v", err)
-	}
-	for _, want := range []string{"AGENTS.md", "CLAUDE.md", ".agents", ".claude"} {
-		if !strings.Contains(string(excludeData), want) {
-			t.Errorf(".git/info/exclude missing %q:\n%s", want, excludeData)
-		}
+	if _, err := os.Stat(filepath.Join(repoA, ".git", "info", "exclude")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected Git exclusions after init: %v", err)
 	}
 
-	// Repo with lone CLAUDE.md should be promoted to AGENTS.md.
 	repoB := makeGitRepo(t, "beta")
-	if err := os.WriteFile(filepath.Join(repoB, "CLAUDE.md"), []byte("# From Claude\n"), 0o644); err != nil {
+	if _, err := svc.InitRepo(repoB, "claude"); err == nil {
+		t.Fatal("accepted retired agent")
+	}
+	if _, err := svc.InitRepo(repoB, "all"); err != nil {
 		t.Fatal(err)
 	}
-	summaryB, err := svc.InitRepo(repoB, "claude")
-	if err != nil {
-		t.Fatalf("InitRepo beta: %v", err)
-	}
-	if !summaryB.HasCanonical || summaryB.HasLegacyClaude {
-		t.Errorf("expected CLAUDE.md promoted to AGENTS.md, got %+v", summaryB)
-	}
-	if !slices.Equal(summaryB.Agents, []string{"claude"}) {
-		t.Errorf("Agents = %v, want [claude]", summaryB.Agents)
-	}
-	if _, err := os.Lstat(filepath.Join(repoB, "CLAUDE.md")); !os.IsNotExist(err) {
-		t.Errorf("CLAUDE.md should have been moved out of repo")
-	}
-	docB, err := svc.ReadGuidance(summaryB.ID)
-	if err != nil {
-		t.Fatalf("ReadGuidance beta: %v", err)
-	}
-	if docB.Content != "# From Claude\n" {
-		t.Errorf("promoted content = %q, want %q", docB.Content, "# From Claude\n")
-	}
-
-	// Re-init beta with codex should merge agents to [claude, codex].
 	summaryB2, err := svc.InitRepo(repoB, "codex")
 	if err != nil {
 		t.Fatalf("re-InitRepo beta: %v", err)
 	}
-	if !slices.Equal(summaryB2.Agents, []string{"claude", "codex"}) {
-		t.Errorf("merged Agents = %v, want [claude codex]", summaryB2.Agents)
+	if !slices.Equal(summaryB2.Agents, []string{"codex"}) {
+		t.Errorf("merged Agents = %v, want [codex]", summaryB2.Agents)
 	}
 
 	repos, err = svc.ListRepos()
@@ -129,7 +107,7 @@ func TestInitAndListRepos(t *testing.T) {
 	}
 }
 
-func TestInitRepoKeepsBothWhenAgentsAndClaudeExist(t *testing.T) {
+func TestInitRepoOnlyMovesCanonicalGuidance(t *testing.T) {
 	svc, _, _ := newTestService(t)
 	repo := makeGitRepo(t, "both")
 	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("# Canonical\n"), 0o644); err != nil {
@@ -143,15 +121,12 @@ func TestInitRepoKeepsBothWhenAgentsAndClaudeExist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InitRepo: %v", err)
 	}
-	if !summary.HasCanonical || !summary.HasLegacyClaude {
-		t.Errorf("expected both HasCanonical and HasLegacyClaude, got %+v", summary)
+	if b, err := os.ReadFile(filepath.Join(repo, "CLAUDE.md")); err != nil || string(b) != "# Legacy\n" {
+		t.Fatal("changed unrelated file")
 	}
 	doc, err := svc.ReadGuidance(summary.ID)
 	if err != nil {
 		t.Fatalf("ReadGuidance: %v", err)
-	}
-	if !doc.HasLegacyClaude || doc.LegacyPath == "" {
-		t.Errorf("expected legacy CLAUDE.md reported, got %+v", doc)
 	}
 	if doc.Content != "# Canonical\n" {
 		t.Errorf("content = %q, want # Canonical", doc.Content)
@@ -277,49 +252,24 @@ func TestListStoreFiles(t *testing.T) {
 	}
 }
 
-func TestMountAndUmountRepo(t *testing.T) {
-	svc, _, _ := newTestService(t)
-	repo := makeGitRepo(t, "mntrepo")
-	summary, err := svc.InitRepo(repo, "all")
-	if err != nil {
-		t.Fatalf("InitRepo: %v", err)
-	}
-
-	// Unmounting an unmounted repo is a no-op.
-	if err := svc.UmountRepo(summary.ID); err != nil {
-		t.Fatalf("UmountRepo on idle repo: %v", err)
-	}
-	if err := svc.UmountRepo("no-such-id"); err == nil {
-		t.Error("expected error for unknown repo ID")
-	}
-	if err := svc.MountRepo("no-such-id"); err == nil {
-		t.Error("expected error for unknown repo ID")
-	}
-
-	if mount.EngineAvailable() != nil {
-		t.Skip("FUSE engine not available in test environment")
-	}
-
-	// Fake halo binary signaling ok on fd 3.
-	binDir := t.TempDir()
-	okBin := filepath.Join(binDir, "halo-ok")
-	if err := os.WriteFile(okBin, []byte("#!/bin/sh\necho ok >&3\n"), 0o755); err != nil {
+func TestDoctorNativeContext(t *testing.T) {
+	svc, _, home := newTestService(t)
+	repo := makeGitRepo(t, "native")
+	if _, err := svc.InitRepo(repo, "codex"); err != nil {
 		t.Fatal(err)
 	}
-	svc.HaloBin = okBin
-	if err := svc.MountRepo(summary.ID); err != nil {
-		t.Fatalf("MountRepo ok handshake: %v", err)
-	}
-
-	// Fake halo binary signaling err on fd 3.
-	errBin := filepath.Join(binDir, "halo-err")
-	if err := os.WriteFile(errBin, []byte("#!/bin/sh\necho 'err: simulated failure' >&3\n"), 0o755); err != nil {
+	t.Setenv("PATH", home)
+	if err := os.WriteFile(filepath.Join(home, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	svc.HaloBin = errBin
-	err = svc.MountRepo(summary.ID)
-	if err == nil || !strings.Contains(err.Error(), "simulated failure") {
-		t.Fatalf("expected simulated failure error, got: %v", err)
+	if report, err := svc.Doctor(); err != nil || !report.Healthy {
+		t.Fatalf("expected healthy native context: %+v %v", report, err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := svc.Doctor(); err != nil || report.Healthy || !strings.Contains(report.Repos[0].NativeError, "AGENTS.md") {
+		t.Fatalf("expected a reserved root path warning: %+v %v", report, err)
 	}
 }
 
@@ -332,7 +282,7 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("InitRepo ok: %v", err)
 	}
 	repoBroken := makeGitRepo(t, "broken-repo")
-	brokenSummary, err := svc.InitRepo(repoBroken, "claude")
+	brokenSummary, err := svc.InitRepo(repoBroken, "codex")
 	if err != nil {
 		t.Fatalf("InitRepo broken: %v", err)
 	}
@@ -340,10 +290,10 @@ func TestDoctor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Configure a missing global skill and invalid codex hide mode.
-	writeSkill(t, filepath.Join(userHome, ".claude", "skills"), "real-skill", "real-skill")
+	// Configure a missing global skill and a missing skill in Codex rules.
+	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "real-skill", "real-skill")
 	if err := os.WriteFile(
-		filepath.Join(haloHome, "skills-global.json"),
+		filepath.Join(haloHome, "skills-global-codex.json"),
 		[]byte(`{"skills":["real-skill","ghost-skill"]}`),
 		0o644,
 	); err != nil {
@@ -351,7 +301,7 @@ func TestDoctor(t *testing.T) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(haloHome, "skills-rules-codex.json"),
-		[]byte(`{"hide":"name-only","rules":[{"match":"go.mod","skills":["missing-codex"]}]}`),
+		[]byte(`{"hide":"off","rules":[{"match":"go.mod","skills":["missing-codex"]}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -364,8 +314,8 @@ func TestDoctor(t *testing.T) {
 	if report.Healthy {
 		t.Errorf("expected DoctorReport.Healthy=false when store missing and skill issues exist")
 	}
-	if len(report.Agents) != 2 {
-		t.Errorf("expected 2 agent checks, got %d", len(report.Agents))
+	if len(report.Agents) != 1 {
+		t.Errorf("expected one agent check, got %d", len(report.Agents))
 	}
 	if len(report.Repos) != 2 {
 		t.Fatalf("expected 2 repos in DoctorReport, got %d", len(report.Repos))
@@ -385,7 +335,7 @@ func TestDoctor(t *testing.T) {
 	}
 
 	joinedIssues := strings.Join(report.SkillIssues, "\n")
-	for _, want := range []string{"ghost-skill", "codex only supports hide", "missing-codex"} {
+	for _, want := range []string{"ghost-skill", "missing-codex"} {
 		if !strings.Contains(joinedIssues, want) {
 			t.Errorf("SkillIssues missing %q:\n%s", want, joinedIssues)
 		}
@@ -395,10 +345,10 @@ func TestDoctor(t *testing.T) {
 func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 	svc, haloHome, userHome := newTestService(t)
 
-	// Install skills for Claude and Codex.
-	writeSkill(t, filepath.Join(userHome, ".claude", "skills"), "go-dir", "golang-skill")
-	writeSkill(t, filepath.Join(userHome, ".claude", "skills"), "rust-skill", "")
-	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "codex-go", "codex-go")
+	// Install skills for Codex.
+	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "go-dir", "golang-skill")
+	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "rust-skill", "")
+	writeSkill(t, filepath.Join(userHome, ".codex", "skills"), "codex-go", "codex-go")
 
 	// Create a Go repo and register it.
 	repo := makeGitRepo(t, "gorepo")
@@ -414,11 +364,11 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSkills no rules: %v", err)
 	}
-	if len(reports) != 2 {
-		t.Fatalf("expected 2 agent reports, got %d", len(reports))
+	if len(reports) != 1 {
+		t.Fatalf("expected one agent report, got %d", len(reports))
 	}
-	if reports[0].Agent != "claude" || reports[0].HasRules {
-		t.Errorf("unexpected claude report without rules: %+v", reports[0])
+	if reports[0].Agent != "codex" || reports[0].HasRules {
+		t.Errorf("unexpected codex report without rules: %+v", reports[0])
 	}
 	for _, sk := range reports[0].Skills {
 		if !sk.Visible || !sk.Installed {
@@ -426,27 +376,27 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 		}
 	}
 
-	// Enable rust-skill globally for claude.
-	if err := svc.SetGlobalSkill("claude", "rust-skill", true); err != nil {
+	// Enable rust-skill globally for codex.
+	if err := svc.SetGlobalSkill("codex", "rust-skill", true); err != nil {
 		t.Fatalf("SetGlobalSkill enable: %v", err)
 	}
 	// Idempotent enable.
-	if err := svc.SetGlobalSkill("claude", "rust-skill", true); err != nil {
+	if err := svc.SetGlobalSkill("codex", "rust-skill", true); err != nil {
 		t.Fatalf("SetGlobalSkill idempotent enable: %v", err)
 	}
 	// Reject enabling nonexistent skill.
-	if err := svc.SetGlobalSkill("claude", "nonexistent", true); err == nil {
+	if err := svc.SetGlobalSkill("codex", "nonexistent", true); err == nil {
 		t.Error("expected error enabling nonexistent skill")
 	}
 
-	// Configure Claude rules matching go.mod -> golang-skill + missing-rule-skill.
+	// Configure Codex rules matching go.mod -> golang-skill + missing-rule-skill.
 	rulesJSON := `{
-		"hide": "name-only",
+		"hide": "off",
 		"rules": [
 			{"match": "go.mod", "skills": ["golang-skill", "missing-rule-skill"]}
 		]
 	}`
-	if err := os.WriteFile(filepath.Join(haloHome, "skills-rules.json"), []byte(rulesJSON), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(haloHome, "skills-rules-codex.json"), []byte(rulesJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -454,16 +404,16 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSkills with rules: %v", err)
 	}
-	claudeRep := reports[0]
-	if !claudeRep.HasRules || claudeRep.HideMode != "name-only" || !claudeRep.RepoEvaluated {
-		t.Fatalf("unexpected claude report: %+v", claudeRep)
+	codexRep := reports[0]
+	if !codexRep.HasRules || codexRep.HideMode != "off" || !codexRep.RepoEvaluated {
+		t.Fatalf("unexpected codex report: %+v", codexRep)
 	}
-	if claudeRep.HiddenCount != 0 {
-		t.Errorf("HiddenCount = %d, want 0 (rust-skill is global, golang-skill matched)", claudeRep.HiddenCount)
+	if codexRep.HiddenCount != 1 {
+		t.Errorf("HiddenCount = %d, want 1 (only codex-go is hidden)", codexRep.HiddenCount)
 	}
 
 	byName := map[string]SkillItem{}
-	for _, sk := range claudeRep.Skills {
+	for _, sk := range codexRep.Skills {
 		byName[sk.Name] = sk
 	}
 	if !byName["golang-skill"].Visible || byName["golang-skill"].MatchedBy != "go.mod" {
@@ -476,23 +426,23 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 		t.Errorf("unexpected missing-rule-skill: %+v", byName["missing-rule-skill"])
 	}
 
-	// Disable rust-skill globally -> now hiddenCount becomes 1.
-	if err := svc.SetGlobalSkill("claude", "rust-skill", false); err != nil {
+	// Disable rust-skill globally -> now hiddenCount becomes 2.
+	if err := svc.SetGlobalSkill("codex", "rust-skill", false); err != nil {
 		t.Fatalf("SetGlobalSkill disable: %v", err)
 	}
 	reports, err = svc.ListSkills(repo)
 	if err != nil {
 		t.Fatalf("ListSkills after disable: %v", err)
 	}
-	if reports[0].HiddenCount != 1 {
-		t.Errorf("HiddenCount = %d, want 1", reports[0].HiddenCount)
+	if reports[0].HiddenCount != 2 {
+		t.Errorf("HiddenCount = %d, want 2", reports[0].HiddenCount)
 	}
 
 	// Invalid inputs to SetGlobalSkill.
 	if err := svc.SetGlobalSkill("invalid", "rust-skill", true); err == nil {
 		t.Error("expected error for invalid agent")
 	}
-	if err := svc.SetGlobalSkill("claude", "", true); err == nil {
+	if err := svc.SetGlobalSkill("codex", "", true); err == nil {
 		t.Error("expected error for empty skill name")
 	}
 
@@ -511,7 +461,7 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRepos legacy empty agents: %v", err)
 	}
-	if len(listed) != 1 || !slices.Equal(listed[0].Agents, []string{"claude"}) {
-		t.Errorf("legacy empty agents should default to [claude], got %+v", listed)
+	if len(listed) != 1 || !slices.Equal(listed[0].Agents, []string{"codex"}) {
+		t.Errorf("legacy empty agents should default to [codex], got %+v", listed)
 	}
 }

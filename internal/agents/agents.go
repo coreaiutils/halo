@@ -1,4 +1,4 @@
-// Package agents defines the AI clients halo can project canonical context for.
+// Package agents defines the canonical context and supported client.
 package agents
 
 import (
@@ -9,10 +9,7 @@ import (
 // Kind identifies a supported AI client.
 type Kind string
 
-const (
-	Claude Kind = "claude"
-	Codex  Kind = "codex"
-)
+const Codex Kind = "codex"
 
 // CanonicalGuidance is the single source of truth filename stored in
 // ~/.halo/store/<id>/ for repo-level instructions.
@@ -29,45 +26,21 @@ Write repo-specific guidance for your AI agents here.
 // CanonicalManaged lists the root entries belonging to the canonical store.
 var CanonicalManaged = []string{"AGENTS.md", "AGENTS.override.md", ".agents"}
 
-// Projection maps a virtual mount path to a canonical path inside the store.
-// When the virtual path does not physically exist in the store, the mount
-// exposes the target path under the virtual name.
-type Projection struct {
-	Virtual string
-	Target  string
-}
-
-// Spec describes one client's executable, repo-local context surface, and
-// projections from the canonical store. GlobalSkills lists the home-relative
-// dirs the client loads user skills from; an empty list means halo doesn't
-// manage that client's skills.
+// Spec describes the client executable, managed names and user skill locations.
 type Spec struct {
 	Kind         Kind
 	Executable   string
 	Managed      []string
-	Projections  []Projection
 	GlobalSkills []string
 	GlobalFile   string
 	RulesFile    string
 }
 
 var specs = map[Kind]Spec{
-	Claude: {
-		Kind:       Claude,
-		Executable: "claude",
-		Managed:    []string{"AGENTS.md", "AGENTS.override.md", ".agents", "CLAUDE.md", ".claude"},
-		Projections: []Projection{
-			{Virtual: "CLAUDE.md", Target: "AGENTS.md"},
-			{Virtual: ".claude/skills", Target: ".agents/skills"},
-		},
-		GlobalSkills: []string{".claude/skills"},
-		GlobalFile:   "skills-global.json",
-		RulesFile:    "skills-rules.json",
-	},
 	Codex: {
 		Kind:         Codex,
 		Executable:   "codex",
-		Managed:      []string{"AGENTS.md", "AGENTS.override.md", ".agents"},
+		Managed:      CanonicalManaged,
 		GlobalSkills: []string{".agents/skills", ".codex/skills"},
 		GlobalFile:   "skills-global-codex.json",
 		RulesFile:    "skills-rules-codex.json",
@@ -93,9 +66,9 @@ func Parse(value string) (Kind, error) {
 }
 
 // All returns every supported agent in stable order.
-func All() []Kind { return []Kind{Claude, Codex} }
+func All() []Kind { return []Kind{Codex} }
 
-// Selection expands the CLI selection claude|codex|all.
+// Selection expands the CLI selection codex|all.
 func Selection(value string) ([]Kind, error) {
 	if value == "all" {
 		return All(), nil
@@ -107,30 +80,17 @@ func Selection(value string) ([]Kind, error) {
 	return []Kind{kind}, nil
 }
 
-// Enabled decodes registry agent state. Missing state predates multi-agent
-// support and therefore means Claude-only. Legacy "kimi" entries are ignored so
-// existing registries keep working after Kimi moved to `halo run -- kimi`.
+// Enabled reads earlier registry formats without rewriting the registry.
+// Retired clients and entries without a client list use canonical context.
 func Enabled(stored []string) ([]Kind, error) {
-	if len(stored) == 0 {
-		return []Kind{Claude}, nil
-	}
-	out := make([]Kind, 0, len(stored))
 	for _, value := range stored {
-		if value == "kimi" {
-			continue
-		}
-		kind, err := Parse(value)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(out, kind) {
-			out = append(out, kind)
+		switch value {
+		case "kimi", "claude", string(Codex):
+		default:
+			return nil, fmt.Errorf("unsupported agent %q", value)
 		}
 	}
-	if len(out) == 0 {
-		return All(), nil
-	}
-	return out, nil
+	return All(), nil
 }
 
 // Merge returns the existing set plus additions in stable order.
@@ -169,23 +129,6 @@ func Managed(kinds []Kind) ([]string, error) {
 		for _, name := range spec.Managed {
 			if !slices.Contains(out, name) {
 				out = append(out, name)
-			}
-		}
-	}
-	return out, nil
-}
-
-// Projections returns the de-duplicated virtual-to-canonical projections for kinds.
-func Projections(kinds []Kind) ([]Projection, error) {
-	var out []Projection
-	for _, kind := range kinds {
-		spec, err := Get(kind)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range spec.Projections {
-			if !slices.Contains(out, p) {
-				out = append(out, p)
 			}
 		}
 	}

@@ -1,6 +1,6 @@
 ---
 title: Configuration & Paths
-description: HALO_HOME, multi-agent state, and the registry format.
+description: HALO_HOME, canonical context, and the registry format.
 ---
 
 ## Halo home
@@ -11,57 +11,46 @@ State lives under `~/.halo`, overridden by `HALO_HOME`:
 HALO_HOME=/tmp/halo-test halo status
 ```
 
-Agent-owned global skill directories live outside `HALO_HOME`, and Halo only
-reads them: Claude uses `~/.claude/skills`; Codex uses `~/.agents/skills` and
-`~/.codex/skills` (see [Skills](./skills.md)).
+Halo reads global Codex skills from `~/.agents/skills` and `~/.codex/skills`.
+See [Skills](./skills.md).
 
 ## Layout
 
 ```text
 ~/.halo/
-    registry.json              repo/store/mount/enabled-agent index
+    registry.json              repositories, stores and agent registrations
     registry.lock              interprocess update lock
-    store/<id>/                per-repo enabled-agent context
-    mnt/<id>/                  shared union mountpoint
-    log/<id>.log               detached mount log
-    skills-global.json         Claude always-visible skills
-    skills-rules.json          Claude project-selection rules
+    store/<id>/                canonical project context
+    native/<id>/codex/         private snapshots for session resume
     skills-global-codex.json   Codex always-visible skills
     skills-rules-codex.json    Codex project-selection rules
-    skills-settings/<id>.json  generated `claude --settings` file per repo
 ```
 
 ## Registry
 
-Each entry contains:
+The registry records the following fields.
 
 | Field | Meaning |
 |---|---|
 | `id` | Readable repo slug plus path-derived hash. |
 | `real_path` | Canonical absolute repository path. |
 | `store` | Absolute context store path. |
-| `mount` | Absolute union mountpoint. |
-| `agents` | Enabled values in stable `claude`, `codex` order. |
+| `stores` | Optional list of ordered sources including the primary store. |
+| `conflict_policy` | `block` by default, or `append` for Markdown. |
+| `agents` | New registrations use `["codex"]`. |
 
-The `agents` field is backward-compatible: a missing or empty value means a
-legacy Claude-only registration, and legacy `"kimi"` entries are ignored
-(resolving to `["claude", "codex"]` if `"kimi"` was the sole entry). Registry
-writes use a unique temporary file and rename; read-modify-write updates hold
-`registry.lock`.
+Older entries with a missing agent list or a retired agent resolve to Codex.
+Reading an entry leaves the registry, existing files and Git exclusions
+unchanged. Running `halo init` again saves the canonical registration.
+Registry updates hold `registry.lock` and rename a temporary file into place.
 
 ## Managed paths
 
-| Agent | Store-backed paths | Virtual projections |
-|---|---|---|
-| Claude | `AGENTS.md`, `AGENTS.override.md`, `.agents/`, `CLAUDE.md`, `.claude/` | `CLAUDE.md` → `AGENTS.md`, `.claude/skills` → `.agents/skills` |
-| Codex | `AGENTS.md`, `AGENTS.override.md`, `.agents/` | — |
-
-Only root-level `AGENTS.md` and `AGENTS.override.md` are managed; nested
-`AGENTS.md` files and project `.codex/` configuration, hooks, and rules remain
-ordinary repository files. Enabled managed names are appended idempotently to
-`.git/info/exclude` for standard Git working trees where `.git` is a directory
-(worktrees and submodules where `.git` is a file are skipped; see
-[Known limitations](../internals/routing-and-safety.md#known-limitations)).
+Halo manages `AGENTS.md`, `AGENTS.override.md` and `.agents/` at the repository root.
+Nested `AGENTS.md` files and project `.codex/` configuration, hooks and rules
+remain ordinary repository files. Halo leaves `.git/info/exclude` unchanged.
+Previously installed rules may still hide a file created at a reserved path.
+See [Session safety](../internals/routing-and-safety.md#root-collisions).
 
 ## Environment
 

@@ -9,5 +9,5 @@ type UICmd struct{}
 
 // Run starts the native desktop UI window.
 func (c *UICmd) Run() error {
-	return desktop.Run(desktop.NewService(""))
+	return desktop.Run(&desktop.Service{})
 }

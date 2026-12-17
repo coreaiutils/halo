@@ -1,11 +1,10 @@
-package mount
+package overlay
 
 import (
 	"errors"
 	"fmt"
 	"slices"
 
-	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 )
 
@@ -20,15 +19,12 @@ func ConfigureStores(id string, previous, paths []string, policy string) error {
 		if !slices.Equal(previous, e.StorePaths()) {
 			return errors.New("store order changed; refresh and retry")
 		}
-		if Mounted(e.Mount) {
-			return errors.New("unmount the repository before changing its stores")
-		}
 		if len(paths) == 0 || !slices.Contains(paths, e.Store) {
 			return errors.New("cannot remove the repository store")
 		}
 		e.Stores = paths
 		e.ConflictPolicy = policy
-		if _, err := overlay.Build(e); err != nil {
+		if _, err := Build(e); err != nil {
 			return err
 		}
 		reg.Put(e)

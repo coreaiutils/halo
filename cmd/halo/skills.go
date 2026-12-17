@@ -14,7 +14,7 @@ import (
 
 // SkillsCmd groups per-agent skill visibility subcommands. Skills stay where
 // the agent (or another installer) put them; halo only decides, at launch,
-// which ones a session sees (see skillArgs).
+// which ones a session sees (see skillFlags).
 type SkillsCmd struct {
 	Global SkillsGlobalCmd `cmd:"" help:"Manage which skills stay visible in every repo for an agent."`
 	List   SkillsListCmd   `cmd:"" help:"List each agent's skills, global set, and this repo's selection."`
@@ -75,7 +75,7 @@ func selectedAgent(value string) (agents.Spec, error) {
 
 type SkillsGlobalAddCmd struct {
 	Names []string `arg:"" help:"Skill names to add to the global set."`
-	Agent string   `name:"agent" enum:"claude,codex" default:"claude" help:"Agent whose global set should change."`
+	Agent string   `name:"agent" enum:"codex" default:"codex" help:"Agent whose global set should change."`
 }
 
 func (c *SkillsGlobalAddCmd) Run() error {
@@ -97,7 +97,7 @@ func (c *SkillsGlobalAddCmd) Run() error {
 
 type SkillsGlobalRemoveCmd struct {
 	Names []string `arg:"" help:"Skill names to remove from the global set."`
-	Agent string   `name:"agent" enum:"claude,codex" default:"claude" help:"Agent whose global set should change."`
+	Agent string   `name:"agent" enum:"codex" default:"codex" help:"Agent whose global set should change."`
 }
 
 func (c *SkillsGlobalRemoveCmd) Run() error {

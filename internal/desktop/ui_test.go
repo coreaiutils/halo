@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,11 @@ func setupPopulatedUI(t *testing.T) (*Service, *App, RepoSummary, RepoSummary) {
 	t.Helper()
 	svc, _, userHome := newTestService(t)
 
-	// Install realistic global skills for Claude and Codex.
-	writeSkill(t, filepath.Join(userHome, ".claude", "skills"), "go-testing", "go-testing")
-	writeSkill(t, filepath.Join(userHome, ".claude", "skills"), "code-review", "code-review")
+	// Install realistic global skills for Codex.
+	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "go-testing", "go-testing")
+	writeSkill(t, filepath.Join(userHome, ".agents", "skills"), "code-review", "code-review")
 	writeSkill(t, filepath.Join(userHome, ".codex", "skills"), "sql-safety", "sql-safety")
-	if err := svc.SetGlobalSkill("claude", "go-testing", true); err != nil {
+	if err := svc.SetGlobalSkill("codex", "go-testing", true); err != nil {
 		t.Fatalf("SetGlobalSkill: %v", err)
 	}
 
@@ -30,12 +31,12 @@ func setupPopulatedUI(t *testing.T) (*Service, *App, RepoSummary, RepoSummary) {
 	if err != nil {
 		t.Fatalf("InitRepo repo1: %v", err)
 	}
-	r2, err := svc.InitRepo(repo2Dir, "claude")
+	r2, err := svc.InitRepo(repo2Dir, "codex")
 	if err != nil {
 		t.Fatalf("InitRepo repo2: %v", err)
 	}
 
-	if err := svc.SaveGuidance(r1.ID, "# Halo Core — AGENTS.md\n\n## Build & Test\n- Run `go test -race ./...` before committing.\n- Keep FUSE mount code free of CGO.\n\n## Architecture\n- `internal/registry`: locked JSON repo registry\n- `internal/mount`: union FUSE overlay & projection\n- `internal/desktop`: native desktop service and UI\n"); err != nil {
+	if err := svc.SaveGuidance(r1.ID, "# Halo Core — AGENTS.md\n\n## Build & Test\n- Run `go test -race ./...` before committing.\n- Verify snapshots before resuming.\n\n## Architecture\n- `internal/registry`: locked JSON repo registry\n- `internal/native`: Codex session context\n- `internal/desktop`: native desktop service and UI\n"); err != nil {
 		t.Fatalf("SaveGuidance r1: %v", err)
 	}
 	if err := svc.SaveGuidance(r2.ID, "# Billing Service — AGENTS.md\n\n- All ledger mutations must be idempotent.\n- Use integer minor units for currency amounts.\n"); err != nil {
@@ -100,8 +101,8 @@ func TestUINavigationAndNoUntrackedReads(t *testing.T) {
 	if err := tt.Click("Doctor"); err != nil {
 		t.Fatalf("click Doctor: %v", err)
 	}
-	if !tt.HasText("FUSE Mount Engine") {
-		t.Fatalf("expected FUSE Mount Engine in Doctor view; texts=%v", tt.Texts())
+	if !tt.HasText("Codex CLI") {
+		t.Fatalf("missing Codex diagnostics: %v", tt.Texts())
 	}
 	if !tt.HasText("Re-check") {
 		t.Fatalf("expected Re-check button in Doctor view")
@@ -369,24 +370,7 @@ func TestUIKeyboardOnlyNavigationAndScrollViews(t *testing.T) {
 		return app.selectedRepoID.Peek() == r1.ID && strings.Contains(app.guidanceSaved.Peek(), "Halo Core")
 	})
 
-	// 6. Tab to Mount button, activate via Enter, verify focus stays on Mount/Unmount button after completion.
-	// If FUSE mount succeeds in this environment, press Enter again to Unmount and verify focus stays on Mount.
-	t.Cleanup(func() {
-		_ = app.svc.UmountRepo(r1.ID)
-	})
-	tabUntil(t, tt, "Mount", 5, false)
-	tt.Key(0, ui.KeyEnter)
-	waitUntil(t, tt, 2*time.Second, func() bool {
-		return !app.mountBusy.Peek() && (tt.Focused("Mount") || tt.Focused("Unmount"))
-	})
-	if tt.Focused("Unmount") {
-		tt.Key(0, ui.KeyEnter)
-		waitUntil(t, tt, 2*time.Second, func() bool {
-			return !app.mountBusy.Peek() && tt.Focused("Mount")
-		})
-	}
-
-	// 7. Tab to Repository sections Tabs ("Overview" tab) and verify Overview ScrollView is keyboard-focusable.
+	// 6. Tab to Repository sections Tabs ("Overview" tab) and verify Overview ScrollView is keyboard-focusable.
 	tabUntil(t, tt, "Overview", 5, false)
 	tabUntil(t, tt, "Repository overview", 5, false)
 	tt.Key(0, ui.KeyDown)
@@ -397,7 +381,7 @@ func TestUIKeyboardOnlyNavigationAndScrollViews(t *testing.T) {
 		t.Fatalf("expected focus to remain on Repository overview ScrollView while scrolling")
 	}
 
-	// 8. Shift+Tab back to Tabs ("Overview"), ArrowRight x2 to Store tab, Tab to Store files ScrollView.
+	// 7. Shift+Tab back to Tabs ("Overview"), ArrowRight x2 to Store tab, Tab to Store files ScrollView.
 	tabUntil(t, tt, "Overview", 5, true)
 	tt.Key(0, ui.KeyRight) // AGENTS.md
 	tt.Key(0, ui.KeyRight) // Store
@@ -413,7 +397,7 @@ func TestUIKeyboardOnlyNavigationAndScrollViews(t *testing.T) {
 		t.Fatalf("expected focus to remain on Store files ScrollView while scrolling")
 	}
 
-	// 9. Navigate via Sidebar keyboard to Skills screen, activate Refresh Skills, and toggle a skill switch.
+	// 8. Navigate via Sidebar keyboard to Skills screen, activate Refresh Skills, and toggle a skill switch.
 	tabUntil(t, tt, "Navigation", 15, true)
 	tt.Key(0, ui.KeyDown) // Skills
 	tt.Frame()
@@ -427,14 +411,16 @@ func TestUIKeyboardOnlyNavigationAndScrollViews(t *testing.T) {
 		return !app.skillsLoading.Peek() && tt.Focused("Refresh Skills")
 	})
 
-	const skillSwitchLabel = "Global claude skill go-testing"
+	const skillSwitchLabel = "Global codex skill go-testing"
 	tabUntil(t, tt, skillSwitchLabel, 10, false)
 	tt.Key(0, ui.KeySpace)
 	waitUntil(t, tt, 2*time.Second, func() bool {
-		return tt.Focused(skillSwitchLabel) && !tt.Checked(skillSwitchLabel)
+		reports := app.globalSkills.Peek()
+		return len(reports) == 1 && !slices.Contains(reports[0].GlobalSkills, "go-testing") &&
+			tt.Focused(skillSwitchLabel) && !tt.Checked(skillSwitchLabel)
 	})
 
-	// 10. Navigate via Sidebar keyboard to Doctor screen, activate Re-check, and focus Doctor diagnostics ScrollView.
+	// 9. Navigate via Sidebar keyboard to Doctor screen, activate Re-check, and focus Doctor diagnostics ScrollView.
 	tabUntil(t, tt, "Navigation", 15, true)
 	tt.Key(0, ui.KeyDown) // Doctor
 	tt.Frame()
@@ -531,11 +517,14 @@ func TestUIKeyboardOnlyGuidanceRevertSaveAndNoTabTrap(t *testing.T) {
 		t.Fatalf("expected repoTab=3 (Skills) and Skills tab focused, got tab=%d focused=%v", app.repoTab.Peek(), tt.Focused("Skills"))
 	}
 
-	const repoSkillSwitch = "Global claude skill code-review"
+	const repoSkillSwitch = "Global codex skill code-review"
 	tabUntil(t, tt, repoSkillSwitch, 10, false)
 	tt.Key(0, ui.KeySpace)
+	// The switch changes immediately. Wait for the report reloaded from disk.
 	waitUntil(t, tt, 2*time.Second, func() bool {
-		return tt.Focused(repoSkillSwitch) && tt.Checked(repoSkillSwitch)
+		reports := app.repoSkills.Peek()
+		return len(reports) == 1 && slices.Contains(reports[0].GlobalSkills, "code-review") &&
+			tt.Focused(repoSkillSwitch) && tt.Checked(repoSkillSwitch)
 	})
 
 	assertNoUntracked(t, tt)
@@ -644,8 +633,8 @@ func TestUIRenderFocusRingScreenshots(t *testing.T) {
 			tt.SetDark(tc.dark)
 			tt.Frame()
 
-			// Tab via keyboard to the Mount button so a prominent native focus ring is painted.
-			tabUntil(t, tt, "Mount", 12, false)
+			// Focus the selected guidance tab with the keyboard.
+			tabUntil(t, tt, "AGENTS.md", 12, false)
 			tt.Frame()
 
 			img := tt.Image()

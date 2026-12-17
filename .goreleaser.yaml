@@ -31,7 +31,7 @@ homebrew_casks:
     binaries:
       - halo
     homepage: "https://github.com/coreaiutils/halo"
-    description: "Invisible canonical AI context (AGENTS.md / .agents) for Claude Code, Codex, and any CLI agent"
+    description: "Native Codex context (AGENTS.md / .agents) outside your checkout"
     directory: Casks
     repository:
       owner: coreaiutils

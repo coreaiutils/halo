@@ -1,5 +1,5 @@
 // Package desktop provides a UI-agnostic backend service for halo desktop
-// frontends. It wraps halo's registry, store, mount, agents, and skills
+// frontends. It wraps halo's registry, store, agents, and skills
 // packages without depending on any UI framework.
 package desktop
 
@@ -12,60 +12,43 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/alexrios/halo/internal/agents"
-	"github.com/alexrios/halo/internal/mount"
+	"github.com/alexrios/halo/internal/native"
 	"github.com/alexrios/halo/internal/overlay"
 	"github.com/alexrios/halo/internal/registry"
 	"github.com/alexrios/halo/internal/skills"
 	"github.com/alexrios/halo/internal/store"
 )
 
-// Service exposes halo repository, guidance, mount, doctor, and skill
+// Service exposes halo repository, guidance, doctor, and skill
 // operations for desktop UI frontends. The zero value is ready to use.
 type Service struct {
-	// HaloBin optionally specifies the path to the `halo` executable used to
-	// spawn detached FUSE servers (`halo __serve <id>`). When empty, Service
-	// resolves it automatically from the current executable or PATH.
-	HaloBin string
-
 	// UserHome optionally overrides os.UserHomeDir when locating global agent
-	// skill directories (e.g. ~/.claude/skills). Leave empty in production.
+	// skill directories (e.g. ~/.agents/skills). Leave empty in production.
 	UserHome string
 }
 
-// NewService returns a Service configured with an optional halo binary path.
-// Passing an empty string enables automatic binary resolution.
-func NewService(haloBin string) *Service {
-	return &Service{HaloBin: haloBin}
-}
-
-// RepoSummary describes a managed repository and its current store/mount state.
+// RepoSummary describes a managed repository and its context stores.
 type RepoSummary struct {
-	Stores          []string
-	Policy          string
-	ID              string
-	RealPath        string
-	Name            string
-	Store           string
-	Mount           string
-	Mounted         bool
-	Agents          []string
-	HasCanonical    bool
-	HasLegacyClaude bool
-	StoreExists     bool
+	Stores       []string
+	Policy       string
+	ID           string
+	RealPath     string
+	Name         string
+	Store        string
+	Agents       []string
+	HasCanonical bool
+	StoreExists  bool
 }
 
 // GuidanceDoc holds the canonical AGENTS.md content and metadata for a repo.
 type GuidanceDoc struct {
-	RepoID          string
-	Path            string
-	Content         string
-	Exists          bool
-	HasLegacyClaude bool
-	LegacyPath      string
+	RepoID  string
+	Path    string
+	Content string
+	Exists  bool
 }
 
 // StoreEntry describes a file or directory inside a repo's AI-context store.
@@ -94,15 +77,13 @@ type RepoHealth struct {
 	Name        string
 	Agents      []string
 	AgentsError string
+	NativeError string
 	StoreExists bool
-	Mounted     bool
 	Healthy     bool
 }
 
-// DoctorReport summarizes FUSE, agent, repository, and skill health.
+// DoctorReport summarizes agent, repository and skill health.
 type DoctorReport struct {
-	FuseOK      bool
-	FuseError   string
 	Agents      []AgentCheck
 	Repos       []RepoHealth
 	SkillIssues []string
@@ -152,10 +133,7 @@ func (s *Service) ListRepos() ([]RepoSummary, error) {
 	return out, nil
 }
 
-// InitRepo registers repoPath (or updates its enabled agents) using the same
-// semantics as `halo init`: moves existing managed files into the store,
-// promotes a lone newly-moved CLAUDE.md to AGENTS.md, scaffolds AGENTS.md when
-// absent, seeds .git/info/exclude, and updates the registry under lock.
+// InitRepo moves canonical files into the store and registers the repository.
 func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary, error) {
 	if strings.TrimSpace(repoPath) == "" {
 		return RepoSummary{}, errors.New("repository path is required")
@@ -185,7 +163,6 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 
 	id := registry.ID(repo)
 	storeDir := registry.StorePath(home, id)
-	mountDir := registry.MountPath(home, id)
 
 	var enabled []agents.Kind
 	if existing, ok := reg.ByRealPath(repo); ok {
@@ -195,50 +172,24 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 		}
 		id = existing.ID
 		storeDir = existing.Store
-		mountDir = existing.Mount
 	}
 
 	merged := agents.Merge(enabled, selected)
-	if len(merged) != len(enabled) && mount.Mounted(mountDir) {
-		return RepoSummary{}, errors.New("repo is mounted; unmount before enabling another agent")
-	}
-
 	selectedManaged, err := agents.Managed(selected)
 	if err != nil {
 		return RepoSummary{}, err
 	}
-	moved, err := store.MoveIn(repo, storeDir, selectedManaged)
+	_, err = store.MoveIn(repo, storeDir, selectedManaged)
 	if err != nil {
 		return RepoSummary{}, err
-	}
-
-	// Canonicalize a newly-moved lone CLAUDE.md into AGENTS.md so the store has
-	// a single source of truth; Claude sees it via projection.
-	if slices.Contains(moved, "CLAUDE.md") {
-		if _, err := os.Lstat(filepath.Join(storeDir, agents.CanonicalGuidance)); os.IsNotExist(err) {
-			if err := os.Rename(
-				filepath.Join(storeDir, "CLAUDE.md"),
-				filepath.Join(storeDir, agents.CanonicalGuidance),
-			); err != nil {
-				return RepoSummary{}, fmt.Errorf("promote CLAUDE.md to %s: %w", agents.CanonicalGuidance, err)
-			}
-		}
 	}
 
 	if _, err := store.Scaffold(
 		storeDir,
-		[]string{agents.CanonicalGuidance, "CLAUDE.md"},
+		[]string{agents.CanonicalGuidance},
 		agents.CanonicalGuidance,
 		agents.CanonicalScaffold,
 	); err != nil {
-		return RepoSummary{}, err
-	}
-
-	allManaged, err := agents.Managed(merged)
-	if err != nil {
-		return RepoSummary{}, err
-	}
-	if err := store.SeedExclude(repo, allManaged); err != nil {
 		return RepoSummary{}, err
 	}
 
@@ -252,7 +203,6 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 			merged = agents.Merge(currentAgents, selected)
 			id = current.ID
 			storeDir = current.Store
-			mountDir = current.Mount
 		}
 		saved = registry.Entry{
 			ID:             id,
@@ -260,7 +210,6 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 			Store:          storeDir,
 			Stores:         reg.Entries[id].Stores,
 			ConflictPolicy: reg.Entries[id].ConflictPolicy,
-			Mount:          mountDir,
 			Agents:         agents.Strings(merged),
 		}
 		reg.Put(saved)
@@ -272,26 +221,14 @@ func (s *Service) InitRepo(repoPath string, agentSelection string) (RepoSummary,
 	return summarizeEntry(saved)
 }
 
-// ReadGuidance reads canonical AGENTS.md from the repo's store and reports
-// whether a legacy CLAUDE.md also exists alongside it.
+// ReadGuidance reads canonical AGENTS.md from the repository store.
 func (s *Service) ReadGuidance(repoID string) (GuidanceDoc, error) {
 	entry, err := lookupEntry(repoID)
 	if err != nil {
 		return GuidanceDoc{}, err
 	}
 	canonicalPath := filepath.Join(entry.Store, agents.CanonicalGuidance)
-	legacyPath := filepath.Join(entry.Store, "CLAUDE.md")
-	hasLegacy := fileExists(legacyPath)
-
-	doc := GuidanceDoc{
-		RepoID:          entry.ID,
-		Path:            canonicalPath,
-		HasLegacyClaude: hasLegacy,
-	}
-	if hasLegacy {
-		doc.LegacyPath = legacyPath
-	}
-
+	doc := GuidanceDoc{RepoID: entry.ID, Path: canonicalPath}
 	data, err := os.ReadFile(canonicalPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return doc, nil
@@ -365,107 +302,16 @@ func (s *Service) ListStoreFiles(repoID string) ([]StoreEntry, error) {
 	return out, nil
 }
 
-// MountRepo starts a detached FUSE mount for repoID via `halo __serve <id>`.
-// It is a no-op if the repo is already mounted.
-func (s *Service) MountRepo(repoID string) error {
-	entry, err := lookupEntry(repoID)
-	if err != nil {
-		return err
-	}
-	if mount.Mounted(entry.Mount) {
-		return nil
-	}
-	if err := mount.EngineAvailable(); err != nil {
-		return err
-	}
-	if _, err := overlay.Build(entry); err != nil {
-		return err
-	}
-	if err := validateEntrySurface(entry); err != nil {
-		return err
-	}
-
-	exe, err := s.resolveHaloBin()
-	if err != nil {
-		return err
-	}
-	home, err := registry.Home()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(home, "log"), 0o755); err != nil {
-		return err
-	}
-	logPath := filepath.Join(home, "log", entry.ID+".log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
-		return err
-	}
-	defer logFile.Close()
-
-	// Readiness pipe inherited as fd 3 by `halo __serve`, matching cmd/halo/mount.go.
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	defer pr.Close()
-
-	cmd := exec.Command(exe, "__serve", entry.ID)
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.ExtraFiles = []*os.File{pw}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		pw.Close()
-		return err
-	}
-	pw.Close()
-	_ = cmd.Process.Release()
-
-	_ = pr.SetReadDeadline(time.Now().Add(30 * time.Second))
-	buf := make([]byte, 256)
-	n, _ := pr.Read(buf)
-	line := strings.TrimSpace(string(buf[:n]))
-	if strings.HasPrefix(line, "ok") {
-		return nil
-	}
-	if mount.Mounted(entry.Mount) {
-		return nil
-	}
-	if msg, ok := strings.CutPrefix(line, "err:"); ok {
-		return fmt.Errorf("mount failed: %s; see %s", strings.TrimSpace(msg), logPath)
-	}
-	return fmt.Errorf("mount did not come up; see %s", logPath)
-}
-
-// UmountRepo tears down the mount for repoID. It is a no-op if the repo is not
-// currently mounted.
-func (s *Service) UmountRepo(repoID string) error {
-	entry, err := lookupEntry(repoID)
-	if err != nil {
-		return err
-	}
-	if !mount.Mounted(entry.Mount) {
-		return nil
-	}
-	return mount.Umount(entry.Mount)
-}
-
-// Doctor checks FUSE availability, supported agent binaries in PATH, per-repo
-// health, and configured skill references.
+// Doctor checks the local Codex binary, repositories and configured skills.
 func (s *Service) Doctor() (DoctorReport, error) {
 	report := DoctorReport{Healthy: true}
-
-	if err := mount.EngineAvailable(); err != nil {
-		report.FuseOK = false
-		report.FuseError = err.Error()
-		report.Healthy = false
-	} else {
-		report.FuseOK = true
-	}
 
 	for _, kind := range agents.All() {
 		spec, _ := agents.Get(kind)
 		p, err := exec.LookPath(spec.Executable)
+		if err != nil {
+			report.Healthy = false
+		}
 		report.Agents = append(report.Agents, AgentCheck{
 			Kind:       string(kind),
 			Executable: spec.Executable,
@@ -484,7 +330,6 @@ func (s *Service) Doctor() (DoctorReport, error) {
 			RealPath:    e.RealPath,
 			Name:        filepath.Base(e.RealPath),
 			StoreExists: dirExists(e.Store),
-			Mounted:     mount.Mounted(e.Mount),
 		}
 		enabled, err := agents.Enabled(e.Agents)
 		if err != nil {
@@ -492,7 +337,14 @@ func (s *Service) Doctor() (DoctorReport, error) {
 		} else {
 			rh.Agents = agents.Strings(enabled)
 		}
-		rh.Healthy = rh.AgentsError == "" && rh.StoreExists
+		if err := native.CheckRoot(e.RealPath); err != nil {
+			rh.NativeError = err.Error()
+		} else if rh.StoreExists {
+			if _, err := overlay.Build(e); err != nil {
+				rh.NativeError = err.Error()
+			}
+		}
+		rh.Healthy = rh.AgentsError == "" && rh.NativeError == "" && rh.StoreExists
 		if !rh.Healthy {
 			report.Healthy = false
 		}
@@ -515,7 +367,7 @@ func (s *Service) Doctor() (DoctorReport, error) {
 }
 
 // ListSkills discovers installed skills, loads global sets, and—when repoPath
-// is non-empty—evaluates per-repo selection rules for Claude and Codex.
+// is non-empty—evaluates per-repo selection rules for Codex.
 func (s *Service) ListSkills(repoPath string) ([]AgentSkillsReport, error) {
 	home, err := registry.Home()
 	if err != nil {
@@ -743,9 +595,6 @@ func (s *Service) checkSkills(home string) ([]string, error) {
 		if cfg == nil {
 			continue
 		}
-		if spec.Kind == agents.Codex && cfg.HideMode() != skills.HideOff {
-			issues = append(issues, fmt.Sprintf("%s: codex only supports hide %q", spec.RulesFile, skills.HideOff))
-		}
 		for _, r := range cfg.Rules {
 			for _, name := range r.Skills {
 				if !slices.Contains(names, name) {
@@ -771,26 +620,6 @@ func (s *Service) globalSkillDirs(spec agents.Spec) ([]string, error) {
 		dirs[i] = filepath.Join(home, rel)
 	}
 	return dirs, nil
-}
-
-func (s *Service) resolveHaloBin() (string, error) {
-	if s.HaloBin != "" {
-		return s.HaloBin, nil
-	}
-	if exe, err := os.Executable(); err == nil {
-		base := filepath.Base(exe)
-		if base == "halo" || base == "halo.exe" {
-			return exe, nil
-		}
-		sibling := filepath.Join(filepath.Dir(exe), "halo")
-		if fi, err := os.Stat(sibling); err == nil && !fi.IsDir() {
-			return sibling, nil
-		}
-	}
-	if p, err := exec.LookPath("halo"); err == nil {
-		return p, nil
-	}
-	return "", errors.New("halo executable not found in PATH; set Service.HaloBin or install halo")
 }
 
 func skillAgents() []agents.Spec {
@@ -829,27 +658,10 @@ func summarizeEntry(e registry.Entry) (RepoSummary, error) {
 		Name:     filepath.Base(e.RealPath),
 		Store:    e.Store,
 		Stores:   e.StorePaths(), Policy: e.Policy(),
-		Mount:           e.Mount,
-		Mounted:         mount.Mounted(e.Mount),
-		Agents:          agents.Strings(enabled),
-		HasCanonical:    fileExists(filepath.Join(e.Store, agents.CanonicalGuidance)),
-		HasLegacyClaude: fileExists(filepath.Join(e.Store, "CLAUDE.md")),
-		StoreExists:     dirExists(e.Store),
+		Agents:       agents.Strings(enabled),
+		HasCanonical: fileExists(filepath.Join(e.Store, agents.CanonicalGuidance)),
+		StoreExists:  dirExists(e.Store),
 	}, nil
-}
-
-func validateEntrySurface(entry registry.Entry) error {
-	kinds, err := agents.Enabled(entry.Agents)
-	if err != nil {
-		return fmt.Errorf("registry entry for %s: %w", entry.RealPath, err)
-	}
-	if _, err := agents.Managed(kinds); err != nil {
-		return err
-	}
-	if _, err := agents.Projections(kinds); err != nil {
-		return err
-	}
-	return nil
 }
 
 func resolveRepoPath(repoPath string) (string, error) {
