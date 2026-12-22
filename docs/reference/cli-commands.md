@@ -20,6 +20,7 @@ directory.
 | `halo doctor` | Global | Check Codex capabilities, repositories and skill references. |
 | `halo skills` | Global / Repo | Choose which skills Codex sees per repo. |
 | `halo ui` | Global | Launch the native Halo desktop application. |
+| `halo --version` | Global | Print the version. |
 
 ## `halo init`
 
