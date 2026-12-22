@@ -107,7 +107,7 @@ can still create real files at those paths. See
 ## Documentation
 
 The full documentation lives in the [Blume](https://useblume.dev) site,
-published at **<https://alexrios.github.io/halo/>** (source under
+published at **<https://coreaiutils.github.io/halo/>** (source under
 [`docs/`](docs/)):
 
 - [Installation](docs/getting-started/installation.md) & [Quick Start](docs/getting-started/quick-start.md)
@@ -116,3 +116,7 @@ published at **<https://alexrios.github.io/halo/>** (source under
 - [Session safety](docs/internals/routing-and-safety.md)
 
 Build and preview locally with `mise run docs` / `mise run docs:serve`.
+
+## License
+
+Halo is licensed under the [GNU Affero General Public License v3.0](LICENSE).

@@ -11,6 +11,8 @@ The integration tests require macOS or Linux, cgo, Git, Bash and Codex CLI. They
 the Halo executable, create disposable homes, repositories and stores,
 and use a loopback provider with programmed tool responses. The real
 Codex tool runner executes the actions. No model inference is required.
+The fixtures set `features.omit_skill_descriptions=false`, because recent
+Codex versions send only skill names by default.
 
 The probes use FSEvents and kqueue on macOS and inotify on Linux.
 On Linux, run `codex sandbox -- /bin/echo ok` from a writable checkout

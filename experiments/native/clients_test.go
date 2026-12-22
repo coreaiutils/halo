@@ -71,7 +71,7 @@ func fixture(t *testing.T) *probe {
 	must(t, os.MkdirAll(p.repo+"/src", 0700))
 	p.git(t, "init", "-q")
 	must(t, write(p.home+"/.codex/AGENTS.md", []byte("GLOBAL_CANARY")))
-	must(t, write(p.home+"/.codex/config.toml", fmt.Appendf(nil, "developer_instructions=\"DEVELOPER_CANARY\"\n[projects.%q]\ntrust_level=\"trusted\"\n", p.repo)))
+	must(t, write(p.home+"/.codex/config.toml", fmt.Appendf(nil, "features.omit_skill_descriptions=false\ndeveloper_instructions=\"DEVELOPER_CANARY\"\n[projects.%q]\ntrust_level=\"trusted\"\n", p.repo)))
 	must(t, write(base+"/team/AGENTS.md", []byte("TEAM_CANARY")))
 	must(t, write(base+"/store/AGENTS.md", []byte("PROJECT_CANARY")))
 	must(t, write(base+"/team/.agents/skills/"+skill+"/SKILL.md", []byte("---\nname: "+skill+"\ndescription: "+description+"\n---\n"+body+"\n")))

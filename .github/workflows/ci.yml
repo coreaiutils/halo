@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call: # Required by the release workflow.
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      # Tasks use only the tools installed below.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: go staticcheck
+          cache: true
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          echo "$files"
+          test -z "$files"
+
+      - run: mise run vet
+
+      - name: Vet the native probes
+        run: go vet -tags nativeprobe ./experiments/...
+
+      - run: mise run lint
+
+      - name: Test
+        run: go test -race ./...
