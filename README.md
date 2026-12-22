@@ -116,3 +116,7 @@ published at **<https://coreaiutils.github.io/halo/>** (source under
 - [Session safety](docs/internals/routing-and-safety.md)
 
 Build and preview locally with `mise run docs` / `mise run docs:serve`.
+
+## License
+
+Halo is licensed under the [GNU Affero General Public License v3.0](LICENSE).
