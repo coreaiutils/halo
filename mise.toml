@@ -1,7 +1,7 @@
 [tools]
 goreleaser = "2.16.0"
 go = "1.27.5"
-staticcheck = "2026.1"
+staticcheck = "2026.2.2"
 node = "22"
 pnpm = "11"
 
