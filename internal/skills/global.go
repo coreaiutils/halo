@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/alexrios/halo/internal/registry"
 )
 
 // globalFile is the on-disk shape of the global skill set file.
@@ -29,6 +31,21 @@ func LoadGlobal(path string) ([]string, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return gf.Skills, nil
+}
+
+// UpdateGlobal replaces the global skill set at path with mutate's result and
+// returns it. The interprocess lock keeps concurrent updates from being lost.
+func UpdateGlobal(path string, mutate func(current []string) []string) ([]string, error) {
+	var next []string
+	err := registry.Locked(func() error {
+		current, err := LoadGlobal(path)
+		if err != nil {
+			return err
+		}
+		next = mutate(current)
+		return SaveGlobal(path, next)
+	})
+	return next, err
 }
 
 // SaveGlobal writes the global skill set to path atomically (temp file +

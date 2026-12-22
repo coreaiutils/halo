@@ -108,20 +108,15 @@ func (c *SkillsGlobalRemoveCmd) Run() error {
 	return updateGlobal(spec, func(current []string) []string { return removeNames(current, c.Names) })
 }
 
-// updateGlobal loads an agent's global set, applies mutate, and saves it. The
+// updateGlobal applies mutate to an agent's global set and prints the result. The
 // change takes effect at the agent's next halo launch.
 func updateGlobal(spec agents.Spec, mutate func(current []string) []string) error {
 	home, err := registry.Home()
 	if err != nil {
 		return err
 	}
-	path := agentGlobalPath(home, spec)
-	current, err := skills.LoadGlobal(path)
+	next, err := skills.UpdateGlobal(agentGlobalPath(home, spec), mutate)
 	if err != nil {
-		return err
-	}
-	next := mutate(current)
-	if err := skills.SaveGlobal(path, next); err != nil {
 		return err
 	}
 	fmt.Printf("%s global skills: %s\n", spec.Kind, strings.Join(next, ", "))

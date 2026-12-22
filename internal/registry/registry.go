@@ -150,11 +150,9 @@ func (r *Registry) Save() error {
 	return nil
 }
 
-// Update runs a read-modify-write under an interprocess lock so concurrent halo
-// processes can't lose each other's updates. The flock spans Load → mutate →
-// Save; without it two processes could both Load the same registry and the
-// second Save would silently drop the first's entry.
-func Update(mutate func(*Registry) error) error {
+// Locked runs fn under the interprocess lock that serializes updates to
+// halo-owned state. The lock is not reentrant.
+func Locked(fn func() error) error {
 	h, err := Home()
 	if err != nil {
 		return err
@@ -172,15 +170,24 @@ func Update(mutate func(*Registry) error) error {
 		return err
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	return fn()
+}
 
-	r, err := Load()
-	if err != nil {
-		return err
-	}
-	if err := mutate(r); err != nil {
-		return err
-	}
-	return r.Save()
+// Update runs a read-modify-write under an interprocess lock so concurrent halo
+// processes can't lose each other's updates. The flock spans Load → mutate →
+// Save; without it two processes could both Load the same registry and the
+// second Save would silently drop the first's entry.
+func Update(mutate func(*Registry) error) error {
+	return Locked(func() error {
+		r, err := Load()
+		if err != nil {
+			return err
+		}
+		if err := mutate(r); err != nil {
+			return err
+		}
+		return r.Save()
+	})
 }
 
 // Put inserts or replaces an entry.

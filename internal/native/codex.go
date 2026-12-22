@@ -3,19 +3,59 @@ package native
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 type object = map[string]any
 
+// tail keeps the last tailLimit bytes written to it.
+type tail struct{ b []byte }
+
+const tailLimit = 4 << 10
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if n := len(t.b) - tailLimit; n > 0 {
+		t.b = append(t.b[:0], t.b[n:]...)
+	}
+	return len(p), nil
+}
+
+// wrap adds the captured stderr to a command's error.
+func (t *tail) wrap(err error) error {
+	if text := strings.TrimSpace(string(t.b)); err != nil && text != "" {
+		return fmt.Errorf("%w\nCodex stderr:\n%s", err, text)
+	}
+	return err
+}
+
+// captureStderr keeps the end of cmd's stderr. The delay stops a surviving
+// grandchild that holds the pipe from blocking Wait.
+func captureStderr(cmd *exec.Cmd) *tail {
+	t := &tail{}
+	cmd.Stderr = t
+	cmd.WaitDelay = 2 * time.Second
+	return t
+}
+
+// exitError drops ErrWaitDelay, which reports a held pipe after a clean exit.
+func exitError(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return err
+}
+
 // CheckCodex probes the local App Server schema without opening a thread.
 // Older servers can silently ignore unknown parameters.
-func CheckCodex(ctx context.Context, base string) error {
+func CheckCodex(ctx context.Context, base string) (err error) {
 	dir, err := os.MkdirTemp(base, "schema-")
 	if err != nil {
 		return err
@@ -23,9 +63,11 @@ func CheckCodex(ctx context.Context, base string) error {
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "generate-json-schema", "--experimental", "--out", dir)
 	cmd.Dir = dir
-	if err := cmd.Run(); err != nil {
+	stderr := captureStderr(cmd)
+	defer func() { err = stderr.wrap(err) }()
+	if err := exitError(cmd.Run()); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("reading Codex App Server schema: %w", ctx.Err())
+			err = ctx.Err()
 		}
 		return fmt.Errorf("reading Codex App Server schema: %w", err)
 	}
@@ -54,7 +96,7 @@ func (r rpc) call(id int, method string, params object, result any) error {
 		req["id"] = id
 	}
 	if err := r.in.Encode(req); err != nil {
-		return err
+		return fmt.Errorf("%s: %w", method, err)
 	}
 	if id == 0 {
 		return nil
@@ -63,7 +105,10 @@ func (r rpc) call(id int, method string, params object, result any) error {
 		var reply struct {
 			ID     *int
 			Method string
-			Error  *struct{ Code int }
+			Error  *struct {
+				Code    int
+				Message string
+			}
 			Result json.RawMessage
 		}
 		if err := r.out.Decode(&reply); err != nil {
@@ -76,7 +121,7 @@ func (r rpc) call(id int, method string, params object, result any) error {
 			return fmt.Errorf("%s: unexpected App Server response", method)
 		}
 		if reply.Error != nil {
-			return fmt.Errorf("%s: Codex RPC error %d", method, reply.Error.Code)
+			return fmt.Errorf("%s: Codex RPC error %d: %s", method, reply.Error.Code, reply.Error.Message)
 		}
 		if len(reply.Result) == 0 {
 			return fmt.Errorf("%s: missing result", method)
@@ -90,7 +135,7 @@ func (r rpc) call(id int, method string, params object, result any) error {
 
 // Seed only a new thread. Resumes must not inject a second copy of the
 // instructions. Keep agent credentials, model and permission policy intact.
-func startCodex(repo, dir string, skillFlags []string) (string, error) {
+func startCodex(repo, dir string, skillFlags []string) (_ string, err error) {
 	text, err := Guidance(dir)
 	if err != nil {
 		return "", err
@@ -110,6 +155,8 @@ func startCodex(repo, dir string, skillFlags []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	stderr := captureStderr(cmd)
+	defer func() { err = stderr.wrap(err) }()
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
@@ -150,7 +197,7 @@ func startCodex(repo, dir string, skillFlags []string) (string, error) {
 	if _, err := io.Copy(io.Discard, out); err != nil {
 		return "", err
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := exitError(cmd.Wait()); err != nil {
 		return "", fmt.Errorf("closing Codex App Server: %w", err)
 	}
 	return id, nil

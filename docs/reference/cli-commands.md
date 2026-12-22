@@ -93,6 +93,8 @@ to a repo that already has the starter AGENTS.md.
 ## `halo edit`
 
 Opens the current repo's store directory in `$EDITOR`, falling back to `vi`.
+The value can include arguments, as in `EDITOR="code --wait"`. In that case the
+shell parses it, so quote an editor path that contains spaces.
 
 ## `halo status`
 
@@ -104,7 +106,7 @@ The alias is `halo ls`.
 Checks the installed Codex App Server schema for external skill roots and
 instruction injection without starting a thread. It also reports the Codex
 executable, invalid stores, missing skills and reserved root names that would
-block a native session.
+block a native session. The exit status is nonzero if any check finds a problem.
 
 ## `halo skills`
 

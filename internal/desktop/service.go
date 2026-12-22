@@ -540,27 +540,16 @@ func (s *Service) SetGlobalSkill(agentKind, skillName string, enabled bool) erro
 	if err != nil {
 		return err
 	}
-	globalPath := filepath.Join(home, spec.GlobalFile)
-	current, err := skills.LoadGlobal(globalPath)
-	if err != nil {
-		return err
-	}
-
-	var next []string
-	if enabled {
-		next = append([]string{}, current...)
-		if !slices.Contains(next, skillName) {
-			next = append(next, skillName)
+	_, err = skills.UpdateGlobal(filepath.Join(home, spec.GlobalFile), func(current []string) []string {
+		if !enabled {
+			return slices.DeleteFunc(current, func(n string) bool { return n == skillName })
 		}
-	} else {
-		for _, n := range current {
-			if n != skillName {
-				next = append(next, n)
-			}
+		if slices.Contains(current, skillName) {
+			return current
 		}
-	}
-
-	return skills.SaveGlobal(globalPath, next)
+		return append(current, skillName)
+	})
+	return err
 }
 
 func (s *Service) checkSkills(home string) ([]string, error) {

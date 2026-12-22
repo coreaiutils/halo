@@ -14,15 +14,18 @@ import (
 type Skill struct {
 	Name string // frontmatter name, or the directory name when absent
 	Path string // the skill's SKILL.md
+
+	// Shadowed lists same-named copies in later directories. Codex loads every
+	// copy, so each one has to be disabled explicitly.
+	Shadowed []string
 }
 
 // Discover lists the skills in dirs, in order. A skill is a directory (or a
 // symlink to one) holding a SKILL.md. A missing dir is skipped; when a name
-// appears in more than one dir, the first wins, matching how an agent shadows
-// duplicates.
+// appears in more than one dir, the first wins and records the others.
 func Discover(dirs ...string) ([]Skill, error) {
 	var out []Skill
-	seen := map[string]bool{}
+	seen := map[string]int{} // name to index in out
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -43,14 +46,25 @@ func Discover(dirs ...string) ([]Skill, error) {
 			if name == "" {
 				name = e.Name()
 			}
-			if seen[name] {
+			if i, ok := seen[name]; ok {
+				if !samePath(out[i].Path, path) {
+					out[i].Shadowed = append(out[i].Shadowed, path)
+				}
 				continue
 			}
-			seen[name] = true
+			seen[name] = len(out)
 			out = append(out, Skill{Name: name, Path: path})
 		}
 	}
 	return out, nil
+}
+
+// samePath reports whether a and b resolve to one path. Codex resolves links
+// before matching a path, so disabling an alias also disables its target.
+func samePath(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }
 
 // Names returns the names of skills, in order.

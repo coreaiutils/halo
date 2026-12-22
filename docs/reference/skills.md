@@ -56,7 +56,8 @@ A skill's name is the `name:` in its `SKILL.md` frontmatter, or its directory
 name when there is none. Dot-prefixed directories are skipped during discovery,
 and when the same skill name appears in more than one global directory, the
 first directory wins (for Codex, `~/.agents/skills/` shadows
-`~/.codex/skills/`).
+`~/.codex/skills/`). With a rules file, Halo disables the other copies, because
+Codex would otherwise load all of them.
 
 ## Global sets
 
