@@ -107,7 +107,7 @@ can still create real files at those paths. See
 ## Documentation
 
 The full documentation lives in the [Blume](https://useblume.dev) site,
-published at **<https://alexrios.github.io/halo/>** (source under
+published at **<https://coreaiutils.github.io/halo/>** (source under
 [`docs/`](docs/)):
 
 - [Installation](docs/getting-started/installation.md) & [Quick Start](docs/getting-started/quick-start.md)
