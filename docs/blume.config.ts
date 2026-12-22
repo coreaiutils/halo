@@ -8,13 +8,13 @@ export default defineConfig({
     root: ".",
   },
   github: {
-    owner: "alexrios",
+    owner: "coreaiutils",
     repo: "halo",
     branch: "master",
     dir: "docs",
   },
   deployment: {
     base: "/halo",
-    site: "https://alexrios.github.io/halo",
+    site: "https://coreaiutils.github.io/halo",
   },
 });

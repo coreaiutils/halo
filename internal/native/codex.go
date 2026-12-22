@@ -168,7 +168,7 @@ func startCodex(repo, dir string, skillFlags []string) (_ string, err error) {
 		}
 	}()
 	r := rpc{json.NewEncoder(in), json.NewDecoder(out)}
-	if err := r.call(1, "initialize", object{"clientInfo": object{"name": "halo", "version": "0.1.0"}, "capabilities": object{"experimentalApi": true}}, nil); err != nil {
+	if err := r.call(1, "initialize", object{"clientInfo": object{"name": "halo", "version": Version()}, "capabilities": object{"experimentalApi": true}}, nil); err != nil {
 		return "", err
 	}
 	if err := r.call(0, "initialized", object{}, nil); err != nil {
