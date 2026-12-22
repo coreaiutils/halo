@@ -1,10 +1,12 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alexrios/halo/internal/agents"
@@ -463,5 +465,29 @@ func TestListSkillsAndSetGlobalSkill(t *testing.T) {
 	}
 	if len(listed) != 1 || !slices.Equal(listed[0].Agents, []string{"codex"}) {
 		t.Errorf("legacy empty agents should default to [codex], got %+v", listed)
+	}
+}
+
+func TestConcurrentGlobalSkillToggles(t *testing.T) {
+	svc, _, userHome := newTestService(t)
+	const count = 20
+	for i := range count {
+		writeSkill(t, filepath.Join(userHome, ".agents", "skills"), fmt.Sprintf("s%d", i), "")
+	}
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Go(func() {
+			if err := svc.SetGlobalSkill("codex", fmt.Sprintf("s%d", i), true); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	reports, err := svc.ListSkills("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reports[0].GlobalSkills); got != count {
+		t.Fatalf("kept %d of %d global skills", got, count)
 	}
 }

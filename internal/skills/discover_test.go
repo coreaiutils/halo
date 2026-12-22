@@ -26,7 +26,7 @@ func TestDiscover(t *testing.T) {
 	want := []Skill{
 		{Name: "real-name", Path: filepath.Join(first, "dir-name", "SKILL.md")},
 		{Name: "linked", Path: filepath.Join(first, "linked", "SKILL.md")},
-		{Name: "plain", Path: filepath.Join(first, "plain", "SKILL.md")},
+		{Name: "plain", Path: filepath.Join(first, "plain", "SKILL.md"), Shadowed: []string{filepath.Join(second, "plain", "SKILL.md")}},
 		{Name: "target", Path: filepath.Join(second, "target", "SKILL.md")},
 	}
 	if !reflect.DeepEqual(got, want) {

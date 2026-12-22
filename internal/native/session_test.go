@@ -2,9 +2,11 @@ package native
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexrios/halo/internal/registry"
 )
@@ -151,5 +153,70 @@ echo '{"properties":{}}' > "$5/v2/ThreadStartParams.json"
 		if len(entries) != 0 {
 			t.Fatalf("failed setup left files in %s", dir)
 		}
+	}
+}
+
+func TestCodexErrorsKeepTheirCause(t *testing.T) {
+	const schema = `#!/bin/sh
+if [ "$2" = generate-json-schema ]; then
+  mkdir "$5/v2"
+  echo '{}' > "$5/v2/ThreadInjectItemsParams.json"
+  echo '{"properties":{"selectedCapabilityRoots":{}}}' > "$5/v2/ThreadStartParams.json"
+  exit
+fi
+`
+	for name, tt := range map[string]struct {
+		script string
+		want   []string
+	}{
+		"rpc error": {schema + `echo "stderr detail" >&2
+read -r init
+echo '{"id":1,"error":{"code":-32600,"message":"bad config"}}'
+`, []string{"-32600", "bad config", "stderr detail"}},
+		"early exit":        {schema + "echo 'stderr detail' >&2\nexit 3\n", []string{"initialize", "stderr detail"}},
+		"incomplete schema": {"#!/bin/sh\necho 'stderr detail' >&2\n", []string{"ThreadStartParams.json", "stderr detail"}},
+		"schema failure":    {"#!/bin/sh\necho 'stderr detail' >&2\nexit 3\n", []string{"schema", "exit status 3", "stderr detail"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, e := fixture(t)
+			base, err := sessionBase(home, e)
+			must(t, err)
+			must(t, os.WriteFile(home+"/codex", []byte(tt.script), 0700))
+			t.Setenv("PATH", home+":/bin:/usr/bin")
+			_, _, err = openSession(base, e, "", nil)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("missing %q in %q", want, err)
+				}
+			}
+		})
+	}
+}
+
+func TestStderrTailIsBounded(t *testing.T) {
+	var got tail
+	for range 3 {
+		if n, err := got.Write([]byte(strings.Repeat("x", tailLimit))); n != tailLimit || err != nil {
+			t.Fatalf("Write = %d, %v", n, err)
+		}
+	}
+	_, _ = got.Write([]byte("end"))
+	if len(got.b) != tailLimit || !strings.HasSuffix(string(got.b), "xend") {
+		t.Fatalf("kept %d bytes", len(got.b))
+	}
+}
+
+func TestHeldStderrDoesNotBlock(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 30 & echo detail >&2")
+	stderr := captureStderr(cmd)
+	start := time.Now()
+	if err := exitError(cmd.Run()); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 15*time.Second || !strings.Contains(string(stderr.b), "detail") {
+		t.Fatalf("blocked for %s, stderr %q", time.Since(start), stderr.b)
 	}
 }

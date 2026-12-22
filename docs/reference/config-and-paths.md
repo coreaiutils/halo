@@ -19,7 +19,7 @@ See [Skills](./skills.md).
 ```text
 ~/.halo/
     registry.json              repositories, stores and agent registrations
-    registry.lock              interprocess update lock
+    registry.lock              interprocess lock for registry and global skill updates
     store/<id>/                canonical project context
     native/<id>/codex/         private snapshots for session resume
     skills-global-codex.json   Codex always-visible skills
